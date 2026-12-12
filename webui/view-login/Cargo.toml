@@ -1,0 +1,16 @@
+# wasm32 only (hence not in default-members). Sign-in.
+[package]
+name = "flanforge-webui-view-login"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+flanforge-webui-provider-api = { workspace = true }
+flanforge-webui-provider-session = { workspace = true }
+flanforge-wire = { workspace = true }
+
+[lints]
+workspace = true

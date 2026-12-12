@@ -7,7 +7,6 @@
 set -Eeuo pipefail
 
 template_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-project_root="$(cd "${template_dir}/../.." && pwd)"
 # shellcheck source=../shared/env.sh
 source "${template_dir}/../shared/env.sh"
 
@@ -60,7 +59,7 @@ for argument in "$@"; do
   esac
 done
 
-load_tart_template_environment "${template_dir}" "${project_root}"
+load_template_environment "${template_dir}"
 # Nothing here needs the build secrets, and this script spawns children.
 unset FLANFORGE_TAILSCALE_PREAUTH_KEY FLANFORGE_ADMIN_PASSWORD
 

@@ -1,0 +1,116 @@
+name: build
+
+# Unsigned public builds from this repository's source with public toolchains and registries only.
+# Pushes to main, pull requests and dispatches build; a v<version> tag also publishes the GitHub
+# release assets and the ghcr.io image.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer branch build supersedes an older one; tag builds always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvirt-dev pkg-config
+      - name: Install the Rust target and tools
+        run: bash ci/public/tools.sh
+      - name: Build
+        run: bash ci/public/build.sh
+      - name: Check the daemon links libvirt
+        run: ldd target/public/flanforged-linux-x86_64 | grep -Eq 'libvirt\.so\.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flanforged-linux-x86_64
+          path: target/public/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Some macOS runner images ship without Rust.
+      - name: Install Rust when missing
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          fi
+      - name: Install the Rust target and tools
+        run: bash ci/public/tools.sh
+      - name: Build
+        run: bash ci/public/build.sh
+      - name: Check the daemon is a Darwin ARM64 binary
+        run: file target/public/flanforged-darwin-arm64 | grep -Eq 'Mach-O.*arm64'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flanforged-darwin-arm64
+          path: target/public/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    needs: [linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flanforged-linux-x86_64
+          path: target/public
+      - name: Build the image
+        run: |
+          (cd target/public && sha256sum --check flanforged-linux-x86_64.sha256)
+          mkdir -p target/image
+          install -m 0755 target/public/flanforged-linux-x86_64 target/image/flanforged
+          bash ci/public/image.sh build flanforged ci/public/Dockerfile target/image
+      - name: Push the image
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/public/image.sh push flanforged
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: target/public
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/public/release.sh target/public

@@ -13,13 +13,10 @@ on:
 # `permissions: id-token: write`. Without this there is no token endpoint.
 enable-openid-connect: true
 
-permissions:
-  contents: read
-
 jobs:
   allocate-macos:
     # An existing Linux runner. flanforged is never a runner itself.
-    runs-on: ci-podman-base
+    runs-on: ci-base
     outputs:
       runner_label: ${{ steps.allocate.outputs.runner_label }}
       allocation_id: ${{ steps.allocate.outputs.allocation_id }}
@@ -27,8 +24,8 @@ jobs:
       - name: Request a macOS allocation
         id: allocate
         env:
-          # Tailnet address of the Mac running flanforged, e.g. https://mac:9843
-          FLANFORGED_URL: ${{ vars.FLANFORGED_URL }}
+          # HTTPS URL of the Tart daemon, e.g. https://macos.example
+          FLANFORGED_URL: ${{ vars.FLANFORGE_MACOS_URL }}
           PROFILE: flanforge
         run: |
           set -euo pipefail
@@ -86,11 +83,11 @@ jobs:
   release:
     needs: [allocate-macos, apple-build]
     if: always() && needs.allocate-macos.result == 'success'
-    runs-on: ci-podman-base
+    runs-on: ci-base
     steps:
       - name: Cancel the allocation
         env:
-          FLANFORGED_URL: ${{ vars.FLANFORGED_URL }}
+          FLANFORGED_URL: ${{ vars.FLANFORGE_MACOS_URL }}
           ALLOCATION_ID: ${{ needs.allocate-macos.outputs.allocation_id }}
         run: |
           set -euo pipefail

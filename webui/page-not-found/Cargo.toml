@@ -1,0 +1,13 @@
+# wasm32 only (hence not in default-members). The catch-all page outside the layout.
+[package]
+name = "flanforge-webui-page-not-found"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+
+[lints]
+workspace = true

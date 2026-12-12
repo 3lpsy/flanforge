@@ -30,11 +30,12 @@ usage() {
     "" \
     "Settings may be added to templates/tart/.env as trusted shell syntax." \
     "See templates/tart/.env.example for a complete configuration." \
-    "A root .env remains a deprecated fallback for one release." \
     "" \
     "Environment:" \
     "  FLANFORGE_RUNNER_BINARY_FILE          Local Darwin/ARM64 runner (required without argument)" \
     "  FLANFORGE_GUEST_SSH_PUBLIC_KEY_FILE   Existing guest public key (default: create expected key pair)" \
+    "  FLANFORGE_PRIVILEGED_ACCOUNT          Bake prunner with passwordless sudo (default: true)" \
+    "  FLANFORGE_PRIVILEGED_SSH_PUBLIC_KEY_FILE  Key authorized for prunner (default: the guest key)" \
     "  TART_BASE_IMAGE                       Source Tart image (default: Tahoe/Xcode latest)" \
     "  TART_VM_NAME                          Retained template name (default: flanforge-base)" \
     "  TART_VM_CPU                           Virtual CPU count (default: 8)" \
@@ -48,6 +49,7 @@ usage() {
     "  FLANFORGE_PREWARM_TARGET              Exact simulator name (default: iPhone 17 Pro)" \
     "  FLANFORGE_PRIVACY_GRANTS_ENABLED      Grant runner capture/input/automation (default: true)" \
     "  RUST_TOOLCHAIN                        Rust toolchain (default: stable)" \
+    "  RUSTUP_VERSION                        rustup-init version (default: 1.29.3)" \
     "  JUST_VERSION                          just version (default: 1.57.0)" \
     "  NEXTEST_VERSION                       cargo-nextest version (default: 0.9.140)" \
     "  SCCACHE_VERSION                       sccache version (default: 0.17.0)" \
@@ -105,7 +107,7 @@ for argument in "$@"; do
   esac
 done
 
-load_tart_template_environment "${template_dir}" "${project_root}"
+load_template_environment "${template_dir}"
 
 [ "${positional_argument_count}" -le 1 ] || {
   usage
@@ -151,7 +153,9 @@ base_registry="${TART_BASE_REGISTRY:-}"
 if [ -z "${base_registry}" ] && [ -n "${SERVICES_ROOT_DOMAIN:-}" ]; then
   base_registry="registry-ghcr.${SERVICES_ROOT_DOMAIN}"
 fi
-base_image="${TART_BASE_IMAGE:-${base_registry:-ghcr.io}/cirruslabs/macos-tahoe-xcode:latest}"
+# A version tag, so a rebuild picks up neither a new Xcode nor a repointed
+# `latest`; bump it deliberately with the README and the Packer default.
+base_image="${TART_BASE_IMAGE:-${base_registry:-ghcr.io}/cirruslabs/macos-tahoe-xcode:27.2}"
 vm_name="${TART_VM_NAME:-flanforge-base}"
 cpu_count="${TART_VM_CPU:-8}"
 memory_gb="${TART_VM_MEMORY_GB:-12}"
@@ -160,7 +164,10 @@ services_root_domain="${SERVICES_ROOT_DOMAIN:-}"
 prewarm_enabled="${FLANFORGE_PREWARM_ENABLED:-true}"
 prewarm_target="${FLANFORGE_PREWARM_TARGET:-iPhone 17 Pro}"
 privacy_grants_enabled="${FLANFORGE_PRIVACY_GRANTS_ENABLED:-true}"
+privileged_account_enabled="${FLANFORGE_PRIVILEGED_ACCOUNT:-true}"
+privileged_key_input="${FLANFORGE_PRIVILEGED_SSH_PUBLIC_KEY_FILE:-}"
 rust_toolchain="${RUST_TOOLCHAIN:-stable}"
+rustup_version="${RUSTUP_VERSION:-1.29.3}"
 just_version="${JUST_VERSION:-1.57.0}"
 nextest_version="${NEXTEST_VERSION:-0.9.140}"
 sccache_version="${SCCACHE_VERSION:-0.17.0}"
@@ -244,6 +251,11 @@ fi
 
 [[ "${base_image}" =~ ^[A-Za-z0-9][A-Za-z0-9./:@_-]+$ ]] \
   || die "TART_BASE_IMAGE contains unsupported characters"
+base_image_name="${base_image##*/}"
+if [[ "${base_image}" != *@sha256:* ]] \
+  && { [[ "${base_image_name}" != *:* ]] || [[ "${base_image_name}" == *:latest ]]; }; then
+  echo "warning: TART_BASE_IMAGE '${base_image}' floats; each rebuild can boot a different macOS and Xcode" >&2
+fi
 [[ "${vm_name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] \
   || die "TART_VM_NAME must be a safe Tart VM name"
 [[ "${cpu_count}" =~ ^[1-9][0-9]*$ ]] \
@@ -258,8 +270,12 @@ fi
   || die "FLANFORGE_PREWARM_TARGET contains unsupported characters"
 [[ "${privacy_grants_enabled}" =~ ^(true|false)$ ]] \
   || die "FLANFORGE_PRIVACY_GRANTS_ENABLED must be true or false"
+[[ "${privileged_account_enabled}" =~ ^(true|false)$ ]] \
+  || die "FLANFORGE_PRIVILEGED_ACCOUNT must be true or false"
 [[ "${rust_toolchain}" =~ ^(stable|beta|nightly|[0-9]+\.[0-9]+\.[0-9]+)(-[A-Za-z0-9._-]+)?$ ]] \
   || die "RUST_TOOLCHAIN contains unsupported characters"
+[[ "${rustup_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  || die "RUSTUP_VERSION must be a semantic version"
 [[ "${just_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
   || die "JUST_VERSION must be a semantic version"
 [[ "${nextest_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
@@ -309,6 +325,16 @@ fi
   || die "guest SSH public key file must contain exactly one non-empty line"
 ssh-keygen -l -f "${guest_key}" >/dev/null 2>&1 \
   || die "guest SSH public key is invalid"
+# A host that sets guest.ssh.privileged_identity_file authorizes its own key.
+privileged_key="${privileged_key_input:-${guest_key}}"
+[[ "${privileged_key}" = /* ]] \
+  || die "FLANFORGE_PRIVILEGED_SSH_PUBLIC_KEY_FILE must be an absolute path"
+[ -f "${privileged_key}" ] \
+  || die "privileged SSH public key not found at '${privileged_key}'"
+[ "$(awk 'NF { count += 1 } END { print count + 0 }' "${privileged_key}")" -eq 1 ] \
+  || die "privileged SSH public key file must contain exactly one non-empty line"
+ssh-keygen -l -f "${privileged_key}" >/dev/null 2>&1 \
+  || die "privileged SSH public key is invalid"
 
 if [ "${generated_guest_key}" = true ]; then
   echo "==> created guest SSH identity"
@@ -339,14 +365,35 @@ chmod 700 "${packer_tmp_dir}"
 export TMPDIR="${packer_tmp_dir}"
 export PACKER_CACHE_DIR="${packer_cache_dir}"
 
+print_storage_free() {
+  df -Pk "${storage_root}" 2>/dev/null | awk -v root="${storage_root}" \
+    'NR == 2 { printf "==> Tart storage: %d GiB free under %s\n", $4 / 1048576, root }'
+}
+
+# Stops a failed build's staging VM within a bound and deletes it, since the Tart
+# plugin's own cleanup can wait forever on a guest it cannot reach.
+discard_failed_build() {
+  tart get "${vm_name}" >/dev/null 2>&1 || return 0
+  tart stop --timeout 30 "${vm_name}" >/dev/null 2>&1 || true
+  tart delete "${vm_name}" >/dev/null 2>&1 \
+    || echo "warning: could not delete '${vm_name}'; remove it manually" >&2
+}
+
 admin_password_file="$(mktemp "${TMPDIR}/flanforge-admin-password.XXXXXX")" \
   || die "cannot create temporary admin password file"
 tailscale_preauth_key_file="$(mktemp "${TMPDIR}/flanforge-tailscale-key.XXXXXX")" \
   || die "cannot create temporary tailnet key file"
-cleanup_secrets() {
+build_started=false
+build_succeeded=false
+on_exit() {
+  local status=$?
   rm -f "${admin_password_file}" "${tailscale_preauth_key_file}"
+  if [ "${build_started}" = true ] && [ "${build_succeeded}" != true ]; then
+    discard_failed_build
+  fi
+  return "${status}"
 }
-trap cleanup_secrets EXIT
+trap on_exit EXIT
 trap 'exit 130' HUP INT TERM
 chmod 0600 "${admin_password_file}" "${tailscale_preauth_key_file}"
 if [ "${disable_admin_password_change}" = false ]; then
@@ -362,6 +409,7 @@ echo "==> output: ${vm_name} (${cpu_count} CPU, ${memory_gb} GB RAM, disk overri
 echo "==> Forgejo Runner: ${runner_binary} (expected v${runner_version})"
 echo "==> simulator prewarm: ${prewarm_enabled} (${prewarm_target})"
 echo "==> runner privacy grants: ${privacy_grants_enabled}"
+echo "==> privileged account prunner: ${privileged_account_enabled}"
 echo "==> job-path smoke check before retention: ${smoke_enabled}"
 if [ "${tailscale_enabled}" = true ]; then
   echo "==> Tailscale template enrollment: enabled (${tailscale_login_server})"
@@ -375,6 +423,7 @@ else
 fi
 echo "==> Packer temp: ${TMPDIR}"
 echo "==> Packer cache: ${PACKER_CACHE_DIR}"
+print_storage_free
 if [ -n "${services_root_domain}" ]; then
   echo "==> dependency routing: configured"
 else
@@ -394,7 +443,10 @@ packer_vars=(
   -var "prewarm_enabled=${prewarm_enabled}"
   -var "prewarm_target=${prewarm_target}"
   -var "privacy_grants_enabled=${privacy_grants_enabled}"
+  -var "privileged_account_enabled=${privileged_account_enabled}"
+  -var "privileged_ssh_public_key_file=${privileged_key}"
   -var "rust_toolchain=${rust_toolchain}"
+  -var "rustup_version=${rustup_version}"
   -var "just_version=${just_version}"
   -var "nextest_version=${nextest_version}"
   -var "sccache_version=${sccache_version}"
@@ -419,14 +471,16 @@ packer_vars=(
 # resumable before Packer begins provisioning.
 tart pull "${base_image}"
 
-(
-  cd "${template_dir}"
-  if [ "${dry_run}" = true ]; then
-    print_packer build "${packer_vars[@]}" flanforge-base.pkr.hcl
-  else
-    run_packer build "${packer_vars[@]}" flanforge-base.pkr.hcl
-  fi
-)
+# The Tart plugin's own cleanup waits without bound for a guest it cannot shut
+# down over SSH, so a failed build skips it and discard_failed_build stops the VM.
+build_flags=(-timestamp-ui -on-error=abort)
+if [ "${dry_run}" = true ]; then
+  (cd "${template_dir}" && print_packer build "${build_flags[@]}" "${packer_vars[@]}" flanforge-base.pkr.hcl)
+else
+  build_started=true
+  (cd "${template_dir}" && run_packer build "${build_flags[@]}" "${packer_vars[@]}" flanforge-base.pkr.hcl)
+  build_succeeded=true
+fi
 
 echo
 if [ "${dry_run}" != true ]; then
@@ -450,7 +504,7 @@ fi
 if [ "${dry_run}" = true ]; then
   echo "Dry run complete; Packer build was not executed."
 else
-  echo "Built stopped Tart template '${vm_name}'."
+  echo "Built stopped Tart template '${vm_name}' from '${base_image}'."
   if [ "${tailscale_enabled}" = true ]; then
     echo "Tailscale is authenticated and will reconnect on boot; clones share the retained node identity."
   else

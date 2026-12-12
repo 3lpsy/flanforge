@@ -255,7 +255,7 @@ if grep -Eq 'flanforge-guest-ready|flanforge-guest-recycle|qemu-ga-block-rpcs|jo
   "${template_dir}/scripts/finalize.sh"; then
   die "the finalizer deletes what the guest channel depends on"
 fi
-generalize_source="${template_dir}/../../crates/flanforge-runtime-libvirt/src/warm/generalize.rs"
+generalize_source="${template_dir}/../../crates/runtime-libvirt/src/warm/generalize.rs"
 [ -f "${generalize_source}" ] || die "the warm generalization source is missing"
 if ! generalize_text="$(cat -- "${generalize_source}")"; then
   die "the warm generalization source is unreadable"

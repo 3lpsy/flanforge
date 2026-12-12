@@ -28,6 +28,7 @@ Build on Linux/x86-64; `build.sh` refuses any other platform.
 | `jq`, `sha256sum`, `ssh-keygen` | every mode |
 | `curl` 8.4 or newer, `file`, `gpg` | anything but `--validate-only` |
 | `qemu-img`, `qemu-system-x86_64`, `/dev/kvm` | `--dry-run` and real builds |
+| `xorriso` (or `mkisofs`) | `--dry-run` and real builds: the cloud-init seed ISO |
 | `openssl` | only when `FLANFORGE_DEPENDENCY_CA_FILE` is set |
 
 `/dev/kvm` must be a character device that is readable and writable by the
@@ -66,7 +67,7 @@ just libvirt-template-build
 | --- | --- |
 | `just libvirt-template-validate` | `packer init`, `packer fmt -check`, and `packer validate -syntax-only` against placeholder inputs |
 | `just libvirt-template-unit-test` | fake-`virsh` lifecycle tests |
-| `just template-unit-tests` | every host-independent template test |
+| `just cargo-test -p flanforge-template-check host_independent` | every host-independent template test |
 | `just libvirt-template-build` | the real build |
 | `just libvirt-template-test` | clone-test preflight; `--execute` runs it |
 | `just libvirt-template-shell` | `test.sh --execute --keep` |
@@ -163,12 +164,13 @@ The test connects to `qemu:///system` only.
   shelled to `/usr/sbin/nologin`, with no authorized key and no sudo policy.
 - `prunner` (unless `FLANFORGE_PRIVILEGED_ACCOUNT=false`): UID 2001, the
   privileged automation account the daemon drives for root-needing guest work
-  such as warm clone-identity generalization. Locked password and `NOPASSWD:
-  ALL` sudo by default
+  such as warm clone-identity generalization and the `[tailscale]` join.
+  Locked password and `NOPASSWD: ALL` sudo by default
   (supplying `FLANFORGE_PRIVILEGED_SUDO_PASSWORD` sets that password and
   requires it for sudo instead — an operator convenience automated guest work
-  does not use). No baked authorized key; under `[guest.ssh]`
-  the per-allocation seed authorizes the daemon's key for it. Recorded at
+  does not use, so a host with `[tailscale]` enabled needs the default). No
+  baked authorized key; under `[guest.ssh]` the per-allocation seed authorizes
+  the daemon's key for it. Recorded at
   `/usr/local/share/flanforge/privileged-account` and in the manifest, so a
   daemon that needs it refuses a base without it by name. The job account
   remains sudo-less either way, and the build fails if that changes.
@@ -240,9 +242,9 @@ blocked.
   same thing under `guest agent contract` in `flanforged daemon doctor`.
 - Under `guest.channel = "agent"` the libvirt transport is the sole
   authentication of the guest control channel, and both guest secrets — the
-  Tailscale preauth key and the per-allocation Forgejo registration token —
+  Tailscale preauth key and the per-allocation Forgejo runner token —
   travel inside agent commands. Do not enable libvirt debug or agent logging on
-  such a host, and prefer an ephemeral, short-TTL Tailscale preauth key.
+  such a host, and use a reusable, ephemeral Tailscale preauth key.
 
 The agent executes as **root**. Every job-account command the daemon sends is
 therefore wrapped in `runuser -l <account> -c`, and the account it drops to is
@@ -424,7 +426,8 @@ timed-out lookup, retains volumes when the domain cannot be undefined,
 preserves the original failure status, and prints valid `--keep` commands that
 keep strict host-key verification.
 
-`just template-unit-tests` runs that plus the rest of the host-independent set:
+`just cargo-test -p flanforge-template-check host_independent` runs that plus the rest of the
+host-independent set:
 the golden image-manifest contract and QEMU plugin-constraint parsing,
 dependency-route derivation and the guest-side contract probe, the runner
 resolver's bounded downloads and machine-readable signer pinning,
@@ -458,9 +461,9 @@ itself, and verification proves only that the file did not change during the
 import, not that anyone vouched for it. Either way the base must be qcow2, and
 a stated guest architecture must be `x86_64`.
 
-See [flanforge-runtime-libvirt](../../crates/flanforge-runtime-libvirt/README.md)
+See [flanforge-runtime-libvirt](../../crates/runtime-libvirt/README.md)
 for the backend that consumes the published base, and
-[flanforge-cli](../../crates/flanforge-cli/README.md) for the full command
+[flanforge-cli](../../crates/cli/README.md) for the full command
 surface.
 
 ## Production boundary

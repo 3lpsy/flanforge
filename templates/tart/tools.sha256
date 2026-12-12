@@ -1,0 +1,6 @@
+# Upstream release archives and rustup-init the Tart template installs for
+# `runner`, in `shasum -a 256 -c` form. A version change adds its line here.
+0381db216c2f97ce31d838a1562c1064dfbfa73f5a8a81581338a2cd9217df47  just-1.57.0-aarch64-apple-darwin.tar.gz
+58e0a722f9444078fab447783f322acf15a2a771ba785b3fbbe8bacda31c3df9  cargo-nextest-0.9.140-universal-apple-darwin.tar.gz
+0c560bfba31aef5bdfb4fb3d2677f6e61d71c5c00952f2a83344f47aa31f00f1  sccache-v0.17.0-aarch64-apple-darwin.tar.gz
+63752a1919a3a4793173ec70f8f212621a7ce38ba6a246095984482f4de20f9f  rustup-init-1.29.3-aarch64-apple-darwin

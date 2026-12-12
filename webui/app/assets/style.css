@@ -113,6 +113,7 @@ a { color: var(--accent); text-decoration: none; }
 .badge.bad { color: var(--err); border-color: var(--err); }
 .badge.done { color: var(--text-dim); }
 .badge.warn-badge { color: var(--warn); border-color: var(--warn); }
+.badge.managed-badge { color: var(--accent); border-color: var(--accent); margin-left: 0.5rem; vertical-align: middle; }
 
 /* ── Forms ──────────────────────────────────────────────────────────── */
 .btn {
@@ -155,8 +156,9 @@ td.subhead { padding-top: 0.6rem; }
 
 input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 /* A checkbox field reads as one inline row: box first, then its name. */
-.field-check { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+.field-check { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .field-check > span { margin: 0; }
+.field-check > .small { flex-basis: 100%; overflow-wrap: anywhere; }
 
 .error-banner { background: color-mix(in srgb, var(--err) 12%, transparent); border: 1px solid var(--err); color: var(--err); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
 .ok-banner { background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid var(--ok); color: var(--ok); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
@@ -175,6 +177,17 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: var(--surface-2); }
 .row-actions { display: flex; gap: 0.3rem; justify-content: flex-end; }
+.table .warm-actions { text-align: right; width: 1%; white-space: nowrap; }
+.warm-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; }
+.warm-menu {
+  position: absolute; position-area: bottom span-left; inset: auto; margin: 0.25rem 0 0;
+  position-try-fallbacks: flip-block, flip-inline;
+  padding: 0.3rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); min-width: 140px;
+  box-shadow: 0 8px 24px #0003;
+}
+.warm-menu:popover-open { display: flex; flex-direction: column; gap: 0.15rem; }
+.warm-menu .btn { border: 0; text-align: left; }
 
 /* A sortable header is a button so it is keyboard-reachable. */
 .th-sort {

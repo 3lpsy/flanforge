@@ -14,7 +14,7 @@ packer {
 
 variable "base_image" {
   type    = string
-  default = "ghcr.io/cirruslabs/macos-tahoe-xcode:latest"
+  default = "ghcr.io/cirruslabs/macos-tahoe-xcode:27.2"
 }
 
 variable "vm_name" {
@@ -49,6 +49,17 @@ variable "guest_ssh_public_key_file" {
   type = string
 }
 
+# The privileged automation account runs root-needing guest work, the tailnet
+# join included. Its key defaults to the guest key in build.sh.
+variable "privileged_account_enabled" {
+  type    = bool
+  default = true
+}
+
+variable "privileged_ssh_public_key_file" {
+  type = string
+}
+
 variable "forgejo_runner_binary_file" {
   type = string
 }
@@ -78,6 +89,11 @@ variable "privacy_grants_enabled" {
 variable "rust_toolchain" {
   type    = string
   default = "stable"
+}
+
+variable "rustup_version" {
+  type    = string
+  default = "1.29.3"
 }
 
 variable "just_version" {
@@ -176,6 +192,7 @@ source "tart-cli" "base" {
 locals {
   provisioning_environment = [
     "RUST_TOOLCHAIN=${var.rust_toolchain}",
+    "RUSTUP_VERSION=${var.rustup_version}",
     "JUST_VERSION=${var.just_version}",
     "NEXTEST_VERSION=${var.nextest_version}",
     "SCCACHE_VERSION=${var.sccache_version}",
@@ -185,6 +202,7 @@ locals {
     "PREWARM_TARGET=${var.prewarm_target}",
     "PRIVACY_GRANTS_ENABLED=${var.privacy_grants_enabled}",
     "TAILSCALE_ENABLED=${var.tailscale_enabled}",
+    "PRIVILEGED_ACCOUNT_ENABLED=${var.privileged_account_enabled}",
   ]
 }
 
@@ -194,6 +212,11 @@ build {
   provisioner "file" {
     source      = var.guest_ssh_public_key_file
     destination = "/tmp/flanforge-guest.pub"
+  }
+
+  provisioner "file" {
+    source      = var.privileged_ssh_public_key_file
+    destination = "/tmp/flanforge-privileged.pub"
   }
 
   provisioner "file" {
@@ -217,18 +240,34 @@ build {
   }
 
   provisioner "file" {
+    source      = "${path.root}/tools.sha256"
+    destination = "/tmp/flanforge-tool-checksums.sha256"
+  }
+
+  provisioner "file" {
     source      = "${path.root}/guest/flanforge-guest-recycle"
     destination = "/tmp/flanforge-guest-recycle"
   }
 
+  # Every timeout bounds a step that could otherwise hold the build; the
+  # account steps take seconds, so theirs is tight.
   provisioner "shell" {
     scripts = [
       "scripts/provision-runner-user.sh",
+      "scripts/provision-privileged.sh",
       "scripts/provision-runner-privacy.sh",
+    ]
+    environment_vars = local.provisioning_environment
+    timeout          = "15m"
+  }
+
+  provisioner "shell" {
+    scripts = [
       "scripts/provision-ios-toolchain.sh",
       "scripts/provision-network.sh",
     ]
     environment_vars = local.provisioning_environment
+    timeout          = "60m"
   }
 
   provisioner "file" {
@@ -249,19 +288,23 @@ build {
       "TAILSCALE_HOSTNAME=${var.tailscale_hostname}",
       "TAILSCALE_EXTRA_ARGS=${var.tailscale_extra_args}",
     ]
+    timeout = "20m"
   }
 
   provisioner "shell" {
     scripts = [
       "scripts/provision-custom.sh",
+      "scripts/provision-runner-shell.sh",
+      "scripts/provision-spotlight-off.sh",
       "scripts/provision-simulator.sh",
       "scripts/provision-verify.sh",
     ]
     environment_vars = local.provisioning_environment
+    timeout          = "60m"
   }
 
-  # Change the public base image's known administrator password last. The
-  # secret is uploaded as a file so it never enters a Packer command line.
+  # Change the public base image's known administrator password once nothing else
+  # needs it. The secret is uploaded as a file so it never enters a Packer command line.
   provisioner "file" {
     source      = var.admin_password_file
     destination = "/tmp/flanforge-admin-password"
@@ -273,5 +316,26 @@ build {
       "DISABLE_ADMIN_PASSWORD_CHANGE=${var.disable_admin_password_change}",
       "BASE_ADMIN_PASSWORD=${var.base_admin_password}",
     ]
+    timeout = "10m"
+  }
+
+  provisioner "file" {
+    source      = "${path.root}/guest/flanforge-host-key"
+    destination = "/tmp/flanforge-host-key"
+  }
+
+  provisioner "file" {
+    source      = "${path.root}/guest/org.fgsec.flanforge-host-key.plist"
+    destination = "/tmp/org.fgsec.flanforge-host-key.plist"
+  }
+
+  # After this, Packer's open session is the last password login the image allows.
+  provisioner "shell" {
+    scripts = [
+      "scripts/provision-screen-sharing-off.sh",
+      "scripts/provision-host-key.sh",
+      "scripts/provision-ssh-keys-only.sh",
+    ]
+    timeout = "5m"
   }
 }

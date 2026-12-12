@@ -10,7 +10,8 @@ use axum::{
     extract::ConnectInfo,
     http::{Request, StatusCode},
 };
-use flanforge_core::{Allocation, ForgejoClaims, Profile};
+use flanforge_config_model::Profile;
+use flanforge_core::{Allocation, ForgejoClaims};
 use flanforge_manager::{
     AllocationManager, AllocationReporter, AllocationWorker, CleanupBudget, ConfigHandle,
     WorkerError,
@@ -23,7 +24,7 @@ use tower::ServiceExt;
 
 use flanforge_auth::{AuthError, TokenRejection, TokenVerifier};
 
-use super::run::bind_operator_listener;
+use super::surfaces::bind_operator_listener;
 use flanforge_orm::{SqliteAllocationStore, SqliteHotGuestStore, SqliteWarmImageStore};
 
 #[derive(Debug)]
@@ -338,7 +339,7 @@ async fn reaper_fixture(
     AllocationManager,
     Arc<ConfigHandle>,
     Arc<CountingWorker>,
-    Arc<flanforge_core::Config>,
+    Arc<flanforge_config_model::Config>,
     tempfile::TempDir,
 ) {
     let directory = tempfile::tempdir().unwrap_or_else(|error| unreachable!("fixture: {error}"));
@@ -491,8 +492,8 @@ fn daemon_accepts_only_the_target_native_backend() {
         toml::from_str(native).unwrap_or_else(|error| unreachable!("native fixture: {error}"));
     let foreign =
         toml::from_str(foreign).unwrap_or_else(|error| unreachable!("foreign fixture: {error}"));
-    assert!(super::run::ensure_target_backend(&native).is_ok());
-    assert!(super::run::ensure_target_backend(&foreign).is_err());
+    assert!(super::open::ensure_target_backend(&native).is_ok());
+    assert!(super::open::ensure_target_backend(&foreign).is_err());
 }
 
 #[tokio::test]
@@ -518,4 +519,187 @@ async fn stamped_reloads_reapply_the_startup_cli_layer() {
 #[test]
 fn sse_keep_alive_beats_the_listener_head_deadline() {
     assert!(flanforge_webui_routes::SSE_KEEP_ALIVE < super::run::HEAD_TIMEOUT);
+}
+
+fn managed_profile(mode: &str, cpu_count: u8) -> String {
+    format!(
+        "[managed]\nmode = \"{mode}\"\n[profiles.extra]\nrepository = \"owner/extra\"\n\
+         template = \"flanforge-base\"\nrunner_label = \"extra\"\njob_name = \"build\"\n\
+         allowed_workflows = [\"ci.yml\"]\nallowed_events = [\"push\"]\n\
+         allowed_refs = [\"refs/heads/main\"]\ncpu_count = {cpu_count}\nmemory_mb = 8192\n\
+         boot_timeout_seconds = 300\nidle_timeout_seconds = 600\njob_timeout_seconds = 3600\n\
+         cleanup_timeout_seconds = 120\n"
+    )
+}
+
+async fn extra_cpu_count(live: &std::path::Path) -> Option<u8> {
+    let config = flanforge_config::load_config(live).await.ok()?;
+    config
+        .profiles
+        .iter()
+        .find(|(name, _)| name.as_str() == "extra")
+        .map(|(_, profile)| profile.cpu_count)
+}
+
+async fn until_extra_cpu_count(live: &std::path::Path, wanted: u8) {
+    for _ in 0..500 {
+        if extra_cpu_count(live).await == Some(wanted) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    unreachable!("the managed config was not reconciled to cpu_count {wanted}");
+}
+
+/// A changed managed source applies without a restart; a broken one changes
+/// nothing and the last good state stays.
+#[tokio::test]
+async fn the_managed_config_reloads_hot_and_a_broken_one_changes_nothing() {
+    let (manager, directory) = manager_with(Arc::new(IdleWorker)).await;
+    let live = directory.path().join("config.toml");
+    tokio::fs::write(&live, flanforge_config::STARTER_CONFIG)
+        .await
+        .unwrap_or_else(|error| unreachable!("fixture: {error}"));
+    let source_dir = directory.path().join("managed.d");
+    std::fs::create_dir(&source_dir).unwrap_or_else(|error| unreachable!("fixture: {error}"));
+    let source = source_dir.join("profiles.toml");
+    std::fs::write(&source, managed_profile("managed", 2))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let shutdown = CancellationToken::new();
+    super::managed::spawn_managed_reconcile(
+        super::managed::ManagedLoop {
+            live: live.clone(),
+            managed: source_dir,
+            reconciler: super::reconciler::Reconciler::default(),
+            manager,
+            handle: ConfigHandle::new(test_support::config(directory.path().to_path_buf())),
+            events: Arc::new(flanforge_store::NullEventSink),
+            reload_now: Arc::new(tokio::sync::Notify::new()),
+            poll: Duration::from_millis(20),
+        },
+        shutdown.clone(),
+    );
+
+    until_extra_cpu_count(&live, 2).await;
+    std::fs::write(&source, managed_profile("managed", 6))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    until_extra_cpu_count(&live, 6).await;
+    std::fs::write(&source, "[managed]\nmode = ").unwrap_or_else(|error| unreachable!("{error}"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(extra_cpu_count(&live).await, Some(6));
+    shutdown.cancel();
+}
+
+/// Plan mode never creates a live file; managed mode starts a fresh install.
+#[tokio::test]
+async fn startup_creates_a_missing_live_file_only_in_managed_mode() {
+    let directory = tempfile::tempdir().unwrap_or_else(|error| unreachable!("fixture: {error}"));
+    let live = directory.path().join("config.toml");
+    let source = directory.path().join("managed.toml");
+    std::fs::write(
+        &source,
+        format!(
+            "[managed]\nmode = \"plan\"\n{}",
+            flanforge_config::STARTER_CONFIG
+        ),
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(
+        super::managed::reconcile_at_startup(&live, &source)
+            .await
+            .is_err()
+    );
+
+    std::fs::write(
+        &source,
+        format!(
+            "[managed]\nmode = \"managed\"\n{}",
+            flanforge_config::STARTER_CONFIG
+        ),
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    super::managed::reconcile_at_startup(&live, &source)
+        .await
+        .unwrap_or_else(|error| unreachable!("startup: {error}"));
+    assert!(flanforge_config::load_config(&live).await.is_ok());
+}
+
+/// The startup pass runs before `[logging]` applies, so its plan, its apply or
+/// the managed config's standing is logged again once logging is configured.
+#[tokio::test]
+async fn the_startup_pass_is_logged_again_once_logging_applies() {
+    let directory = tempfile::tempdir().unwrap_or_else(|error| unreachable!("fixture: {error}"));
+    let live = directory.path().join("config.toml");
+    tokio::fs::write(&live, flanforge_config::STARTER_CONFIG)
+        .await
+        .unwrap_or_else(|error| unreachable!("fixture: {error}"));
+    let source = directory.path().join("managed.toml");
+    let starts: [(&str, &[&str]); 3] = [
+        (
+            "plan",
+            &["managed config plan: would change", "nothing applied"],
+        ),
+        ("managed", &["managed config applied: ", "profiles=1"]),
+        ("managed", &["managed config is in force", "profiles=1"]),
+    ];
+    for (mode, expected) in starts {
+        std::fs::write(&source, managed_profile(mode, 2))
+            .unwrap_or_else(|error| unreachable!("{error}"));
+        let reconciler = super::managed::reconcile_at_startup(&live, &source)
+            .await
+            .unwrap_or_else(|error| unreachable!("startup: {error}"));
+        let ((), logged) = test_support::capture_logs(|| reconciler.log_latest());
+        for line in expected {
+            assert!(
+                logged.contains(line),
+                "{mode} start: {line} missing from {logged}"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn startup_seeds_admin_once_and_rejects_an_oidc_collision() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::bootstrap::ensure_initial_admin;
+    use flanforge_orm::UserService;
+
+    let directory = tempfile::tempdir()?;
+    let database =
+        flanforge_migrations::connect_and_migrate(&directory.path().join("users.db")).await?;
+    let users = UserService::new(database);
+    let password = directory.path().join("initial");
+    std::fs::write(&password, "a test password\r\n")?;
+    std::fs::set_permissions(&password, std::fs::Permissions::from_mode(0o600))?;
+    let (first, second) = tokio::join!(
+        ensure_initial_admin(&users, &password),
+        ensure_initial_admin(&users, &password)
+    );
+    first?;
+    second?;
+    let (account, hash) = users
+        .find_credentials("admin")
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("account missing"))?;
+    let hash = hash.ok_or_else(|| anyhow::anyhow!("credential missing"))?;
+    assert!(flanforge_webui_auth::verify_password(
+        "a test password",
+        &hash
+    ));
+
+    std::fs::remove_file(&password)?;
+    ensure_initial_admin(&users, &password).await?;
+    assert_eq!(
+        users.find_credentials("admin").await?,
+        Some((account.clone(), Some(hash)))
+    );
+    users.delete(account.id).await?;
+    users
+        .provision_oidc_user("example-subject", "admin")
+        .await?;
+    let refused = ensure_initial_admin(&users, &password).await;
+    assert!(refused.is_err_and(|e| e.to_string().contains("password-backed")));
+    Ok(())
 }

@@ -33,13 +33,21 @@ trap cleanup_preauth_key EXIT
 brew install tailscale
 sudo /opt/homebrew/bin/tailscaled install-system-daemon
 
+# launchd starts the daemon after install-system-daemon returns, and both the
+# logout and the operator grant below need its local API.
+for _ in {1..30}; do
+  sudo /opt/homebrew/bin/tailscale status --json >/dev/null 2>&1 && break
+  sleep 1
+done
+sudo /opt/homebrew/bin/tailscale status --json >/dev/null 2>&1 \
+  || { echo "tailscaled did not answer within 30s of its install" >&2; exit 1; }
+
 # A custom or reused base must not silently retain a previous node identity.
 sudo /opt/homebrew/bin/tailscale logout >/dev/null 2>&1 || true
 
-# Runtime bootstrap is performed as the non-admin runner account before its
-# Forgejo process starts. Operator access controls Tailscale only; it does not
-# grant macOS administrator privileges. The operator is a per-profile
-# preference, so assert it after any login rather than only once.
+# The runtime join runs as prunner and makes runner the operator again. Operator
+# access controls Tailscale only, not macOS administration. The operator is a
+# per-profile preference, so assert it after any login rather than only once.
 ensure_operator() {
   sudo /opt/homebrew/bin/tailscale set --operator=runner
 }

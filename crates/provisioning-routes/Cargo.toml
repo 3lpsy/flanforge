@@ -1,0 +1,20 @@
+[package]
+name = "flanforge-provisioning-routes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = { workspace = true }
+flanforge-extractors = { workspace = true }
+flanforge-forgejo = { workspace = true }
+flanforge-handlers = { workspace = true }
+flanforge-manager = { workspace = true }
+flanforge-webui-routes = { workspace = true }
+flanforge-wire = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

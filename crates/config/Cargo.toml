@@ -1,0 +1,27 @@
+[package]
+name = "flanforge-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+flanforge-config-model = { workspace = true }
+flanforge-identifiers = { workspace = true }
+flanforge-paths = { workspace = true }
+fs2 = { workspace = true }
+libc = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+flanforge-test-support = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -23,18 +23,22 @@ usage() {
     "  ${0##*/} [--keep] [template-name]" \
     "  ${0##*/} -h | --help | help" \
     "" \
-    "Clone the built template, run read-only checks over SSH as the runner" \
-    "account, then delete the clone. The simulator is inventoried but never" \
-    "booted, so this stays fast." \
+    "Clone the built template, check it over SSH as the runner account, boot" \
+    "the prewarmed simulator and verify its service disappears on recycle." \
+    "" \
+    "Each clone gets its own SSH host key over a read-only share, as the daemon" \
+    "gives it, and is reached only through that key's pin. A second clone boots" \
+    "beside the first to prove the two keys differ, so two VM slots must be free." \
     "" \
     "--keep leaves the clone running for manual inspection and prints how to" \
     "reach it. Settings load from templates/tart/.env as trusted shell syntax." \
-    "A root .env remains a deprecated fallback for one release." \
     "" \
     "Environment:" \
     "  TART_VM_NAME                          Template to clone (default: flanforge-base)" \
     "  TART_HOME                             Tart storage (default: ~/.tart)" \
     "  FLANFORGE_GUEST_SSH_PUBLIC_KEY_FILE   Guest public key; its private half is used" \
+    "  FLANFORGE_PRIVILEGED_ACCOUNT          Also check prunner and its sudo (default: true)" \
+    "  FLANFORGE_PRIVILEGED_SSH_PUBLIC_KEY_FILE  prunner's public key (default: the guest key)" \
     "  FLANFORGE_PREWARM_TARGET              Simulator expected present (default: iPhone 17 Pro)" \
     "  FLANFORGE_TAILSCALE_ENABLED           Also check the retained tailnet login" \
     "  FLANFORGE_TEST_GIT_HOST               Forge host to reach on 443 and 22" \
@@ -64,7 +68,7 @@ for argument in "$@"; do
   esac
 done
 
-load_tart_template_environment "${template_dir}" "${project_root}"
+load_template_environment "${template_dir}"
 
 [ "${positional_argument_count}" -le 1 ] || {
   usage
@@ -75,6 +79,7 @@ command -v tart >/dev/null 2>&1 \
   || die "tart is required (brew install cirruslabs/cli/tart)"
 command -v ssh >/dev/null 2>&1 || die "ssh is required"
 command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required"
+command -v ssh-keyscan >/dev/null 2>&1 || die "ssh-keyscan is required"
 
 template_name="${template_argument:-${TART_VM_NAME:-flanforge-base}}"
 [[ "${template_name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] \
@@ -83,6 +88,8 @@ tart get "${template_name}" >/dev/null 2>&1 \
   || die "Tart VM '${template_name}' not found; build it with templates/tart/build.sh"
 
 prewarm_target="${FLANFORGE_PREWARM_TARGET:-iPhone 17 Pro}"
+[[ "${prewarm_target}" =~ ^[A-Za-z0-9][A-Za-z0-9._()\ -]{0,79}$ ]] \
+  || die "prewarm target contains unsupported characters"
 tailscale_enabled="${FLANFORGE_TAILSCALE_ENABLED:-false}"
 services_root_domain="${SERVICES_ROOT_DOMAIN:-}"
 derive_dependency_proxy_routes "${services_root_domain}" \
@@ -108,84 +115,150 @@ guest_public_key="${FLANFORGE_GUEST_SSH_PUBLIC_KEY_FILE:-${default_guest_identit
 guest_identity="${guest_public_key%.pub}"
 [ -f "${guest_identity}" ] \
   || die "guest SSH private key not found at '${guest_identity}'"
+privileged_account="${FLANFORGE_PRIVILEGED_ACCOUNT:-true}"
+[[ "${privileged_account}" =~ ^(true|false)$ ]] \
+  || die "FLANFORGE_PRIVILEGED_ACCOUNT must be true or false"
+privileged_public_key="${FLANFORGE_PRIVILEGED_SSH_PUBLIC_KEY_FILE:-${guest_public_key}}"
+privileged_identity="${privileged_public_key%.pub}"
+if [ "${privileged_account}" = true ]; then
+  [ -f "${privileged_identity}" ] \
+    || die "privileged SSH private key not found at '${privileged_identity}'"
+fi
 
 clone_name="${template_name}-test-$$"
-known_hosts_file=""
-clone_created=false
+second_clone="${clone_name}-b"
+work_dir=""
+created_clones=()
+
+delete_clone() {
+  echo "==> deleting $1"
+  tart stop "$1" >/dev/null 2>&1 || true
+  tart delete "$1" >/dev/null 2>&1 \
+    || echo "warning: could not delete '$1'; remove it manually" >&2
+}
 
 cleanup() {
   local status=$?
-  if [ -n "${known_hosts_file}" ]; then
-    rm -f "${known_hosts_file}"
-  fi
-  if [ "${clone_created}" = true ] && [ "${keep_clone}" != true ]; then
-    echo "==> deleting ${clone_name}"
-    tart stop "${clone_name}" >/dev/null 2>&1 || true
-    tart delete "${clone_name}" >/dev/null 2>&1 \
-      || echo "warning: could not delete '${clone_name}'; remove it manually" >&2
+  local name
+  for name in "${created_clones[@]}"; do
+    [ "${keep_clone}" = true ] && [ "${name}" = "${clone_name}" ] && continue
+    delete_clone "${name}"
+  done
+  if [ -n "${work_dir}" ] && [ "${keep_clone}" != true ]; then
+    rm -rf "${work_dir}"
   fi
   return "${status}"
 }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
-known_hosts_file="$(mktemp "${TMPDIR:-/tmp}/flanforge-test-known-hosts.XXXXXX")" \
-  || die "cannot create a temporary known_hosts file"
-chmod 0600 "${known_hosts_file}"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/flanforge-test-host-keys.XXXXXX")" \
+  || die "cannot create a temporary host-key directory"
+chmod 0700 "${work_dir}"
 
-echo "==> cloning ${template_name} -> ${clone_name}"
-tart clone "${template_name}" "${clone_name}"
-clone_created=true
+# The daemon's layout: the private half alone in a share, the public half pinned
+# under the machine's own alias. Prints the pin file.
+make_host_key() {
+  local name="$1"
+  local share="${work_dir}/${name}/share"
+  mkdir -m 0700 "${work_dir}/${name}" "${share}"
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "${share}/ssh_host_ed25519_key" \
+    || die "cannot generate a host key for ${name}"
+  printf 'flanforge-%s %s\n' "${name}" "$(cat "${share}/ssh_host_ed25519_key.pub")" \
+    > "${work_dir}/${name}/known_hosts"
+  rm -f "${share}/ssh_host_ed25519_key.pub"
+  chmod 0600 "${work_dir}/${name}/known_hosts"
+}
 
-echo "==> starting ${clone_name}"
-tart run --no-graphics "${clone_name}" >/dev/null 2>&1 &
-tart_pid=$!
+# Clones and boots one machine with its key shared exactly as the daemon passes
+# it, and leaves the address it reports in booted_ip.
+booted_ip=""
+boot_clone() {
+  local name="$1"
+  booted_ip=""
+  echo "==> cloning ${template_name} -> ${name}"
+  tart clone "${template_name}" "${name}"
+  created_clones+=("${name}")
+  make_host_key "${name}"
+  echo "==> starting ${name}"
+  tart run "${name}" --no-graphics \
+    --dir="${work_dir}/${name}/share:ro,tag=flanforge-host-key" >/dev/null &
+  local tart_pid=$!
+  for _ in $(seq 1 60); do
+    kill -0 "${tart_pid}" 2>/dev/null \
+      || die "the Tart process for ${name} exited before the guest was reachable"
+    booted_ip="$(tart ip "${name}" 2>/dev/null || true)"
+    [ -z "${booted_ip}" ] || break
+    sleep 2
+  done
+  [ -n "${booted_ip}" ] || die "${name} did not report an address within 120s"
+}
 
-guest_ip=""
-for _ in $(seq 1 60); do
-  if ! kill -0 "${tart_pid}" 2>/dev/null; then
-    die "the Tart process exited before the guest was reachable"
-  fi
-  guest_ip="$(tart ip "${clone_name}" 2>/dev/null || true)"
-  if [ -n "${guest_ip}" ]; then
-    break
-  fi
-  sleep 2
-done
-[ -n "${guest_ip}" ] || die "guest did not report an address within 120s"
+# The Ed25519 key a machine presents right now, or nothing.
+presented_key() {
+  ssh-keyscan -T 10 -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $3; exit }'
+}
+
+pinned_key() { awk '{ print $3 }' "${work_dir}/$1/known_hosts"; }
+
+# Waits until a machine presents its own pinned key: the boot job installs it
+# shortly after sshd first answers with the template's.
+await_pinned_key() {
+  for _ in $(seq 1 45); do
+    [ "$(presented_key "$2")" = "$(pinned_key "$1")" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+boot_clone "${clone_name}"
+guest_ip="${booted_ip}"
 echo "==> guest address: ${guest_ip}"
 
 ssh_options=(
   -o BatchMode=yes
   -o IdentitiesOnly=yes
-  -o StrictHostKeyChecking=accept-new
-  -o UserKnownHostsFile="${known_hosts_file}"
+  -o StrictHostKeyChecking=yes
+  -o UserKnownHostsFile="${work_dir}/${clone_name}/known_hosts"
+  -o HostKeyAlias="flanforge-${clone_name}"
   -o ConnectTimeout=10
-  -i "${guest_identity}"
 )
 
 run_remote() {
-  ssh "${ssh_options[@]}" "runner@${guest_ip}" "$@"
+  ssh "${ssh_options[@]}" -i "${guest_identity}" "runner@${guest_ip}" "$@"
 }
 
-for _ in $(seq 1 30); do
+# The daemon's tailnet join logs in this way, with its own key when one is set.
+run_privileged() {
+  ssh "${ssh_options[@]}" -i "${privileged_identity}" "prunner@${guest_ip}" "$@"
+}
+
+# Host-side checks, which see the guest only as another machine on its network.
+run_local() { eval "$1"; }
+
+for _ in $(seq 1 45); do
   if run_remote true >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
 run_remote true >/dev/null 2>&1 \
-  || die "cannot reach the guest as 'runner'; the identity or account is wrong"
+  || die "cannot reach the guest as 'runner' through its pinned host key; the boot job, identity or account is wrong"
 
 checks_run=0
 checks_failed=0
 
 check() {
-  local label="$1"
-  shift
+  check_as run_remote "$@"
+}
+
+check_as() {
+  local remote="$1"
+  local label="$2"
+  shift 2
   checks_run=$((checks_run + 1))
   local output
-  if output="$(run_remote "$@" 2>&1)"; then
+  if output="$("${remote}" "$@" 2>&1)"; then
     printf '  ok   %s\n' "${label}"
     if [ -n "${output}" ]; then
       printf '%s\n' "${output}" | head -n 8 | sed 's/^/         /'
@@ -198,11 +271,53 @@ check() {
 }
 
 echo
+echo "==> host key"
+check_as run_local "presents the host key generated for this clone" \
+  'test "$(presented_key "${guest_ip}")" = "$(pinned_key "${clone_name}")"'
+check "the installed key is private to root" \
+  'test "$(stat -f %u:%Lp /etc/ssh/ssh_host_ed25519_key)" = 0:600'
+# The boot job unmounts the share just after it installs the key.
+check "the key share is no longer mounted" \
+  'for _ in 1 2 3 4 5; do mount | grep -Fq flanforge-host-key || exit 0; sleep 1; done; exit 1'
+# Booted beside the first and deleted at once, so the rest runs on one VM slot.
+boot_clone "${second_clone}"
+check_as run_local "a second clone presents its own key, not the first's" \
+  "await_pinned_key '${second_clone}' '${booted_ip}' &&
+   test \"\$(pinned_key '${second_clone}')\" != \"\$(pinned_key '${clone_name}')\""
+delete_clone "${second_clone}"
+created_clones=("${clone_name}")
+
+echo
 echo "==> account"
 check "logs in as runner" 'test "$(id -un)" = runner'
 check "home is /Users/runner" 'test "$HOME" = /Users/runner'
 check "is not an administrator" '! id -Gn | tr " " "\n" | grep -Fxq admin'
 check "has no passwordless sudo" '! sudo -n true 2>/dev/null'
+
+echo
+echo "==> remote login"
+# A "none" attempt makes sshd list every method it would accept.
+check_as run_local "admin is offered public keys only" \
+  '{ ssh "${ssh_options[@]}" -o PreferredAuthentications=none "admin@${guest_ip}" true 2>&1 || true; } | grep -Fq "Permission denied (publickey)."'
+# The guest's own VNC and Remote Management take the admin password; neither may answer.
+check_as run_local "Screen Sharing refuses connections" '! nc -z -G 5 -w 5 "${guest_ip}" 5900'
+check_as run_local "Remote Management refuses connections" '! nc -z -G 5 -w 5 "${guest_ip}" 3283'
+
+# The recycle gate runs over this login as the job account, so nothing the account owns may steer it.
+check "zsh startup is root-owned" \
+  'test "$(stat -f %u /private/etc/flanforge/zsh/runner/.zshenv)" = 0 && test ! -e "$HOME/.zshenv"'
+check "SSH keys are root-owned" \
+  'test "$(stat -f %u /private/etc/ssh/flanforge-authorized-keys/runner)" = 0 && test ! -e "$HOME/.ssh/authorized_keys"'
+
+echo
+echo "==> privileged account"
+if [ "${privileged_account}" = true ]; then
+  check_as run_privileged "logs in as prunner" 'test "$(id -un)" = prunner'
+  check_as run_privileged "is not an administrator" '! id -Gn | tr " " "\n" | grep -Fxq admin'
+  check_as run_privileged "has passwordless sudo" 'sudo -n true'
+else
+  check "is absent as configured" '! id -u prunner >/dev/null 2>&1'
+fi
 
 echo
 echo "==> login environment"
@@ -236,7 +351,6 @@ check "cargo-nextest" 'zsh -lc "cargo nextest --version"'
 check "sccache" 'zsh -lc "sccache --version"'
 check "node" 'zsh -lc "node --version"'
 check "bun" 'zsh -lc "bun --version"'
-check "python3" 'zsh -lc "python3 --version"'
 check "uv" 'zsh -lc "uv --version"'
 check "xcodegen" 'zsh -lc "xcodegen --version"'
 check "typeshare" 'zsh -lc "typeshare --version"'
@@ -300,21 +414,18 @@ else
 fi
 
 echo
-echo "==> guest host key"
-# Clones inherit the template's host key, so this is the value to pin in the
-# daemon's guest.ssh.known_hosts_file.
-if [ -s "${known_hosts_file}" ]; then
-  ssh-keygen -l -f "${known_hosts_file}" | sed 's/^/    /'
-  echo "    pin these keys under the configured guest.ssh.host_key_alias"
-else
-  echo "    warning: no host key was recorded" >&2
-fi
+echo "==> recycle gate"
+# Recycle logs out of Tailscale, so it runs after the account and connectivity checks.
+check "recycle removes the booted simulator service" \
+  "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/libexec /bin/bash -s -- '${prewarm_target}'" \
+  < "${template_dir}/scripts/check-simulator-recycle.sh"
 
 echo
 if [ "${keep_clone}" = true ]; then
   echo "Clone '${clone_name}' left running at ${guest_ip}."
-  echo "  ssh -i '${guest_identity}' runner@${guest_ip}"
-  echo "  tart stop '${clone_name}' && tart delete '${clone_name}'"
+  echo "  ssh -o UserKnownHostsFile='${work_dir}/${clone_name}/known_hosts'" \
+    "-o HostKeyAlias='flanforge-${clone_name}' -i '${guest_identity}' runner@${guest_ip}"
+  echo "  tart stop '${clone_name}' && tart delete '${clone_name}' && rm -rf '${work_dir}'"
 fi
 
 echo "${checks_run} checks run, ${checks_failed} failed."

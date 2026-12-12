@@ -1,0 +1,27 @@
+[package]
+name = "flanforge-updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+flanforge-config-model = { workspace = true }
+flanforge-forgejo = { workspace = true }
+flanforge-manager = { workspace = true }
+flanforge-trace-context = { workspace = true }
+flanforge-update = { workspace = true }
+flanforge-wire = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true

@@ -9,7 +9,7 @@
 #   allocate.sh cancel <id>         release an allocation
 #
 # Required environment:
-#   FLANFORGED_URL       daemon base URL, e.g. https://mac.example:9843
+#   FLANFORGED_URL       daemon base URL, e.g. https://macos.example
 #   FLANFORGE_PROFILE    profile name to request (allocate only)
 #
 # Optional environment:

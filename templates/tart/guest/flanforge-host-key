@@ -1,0 +1,91 @@
+#!/bin/bash
+# Install this machine's SSH host key from the daemon's read-only share, once,
+# at boot, as root. The daemon generated the key and pins its public half, so a
+# guest that boots without the share keeps the image's key and is refused.
+# Exit codes: 0 installed or nothing shared, 1 the shared key is unusable, 64 usage.
+set -Eeuo pipefail
+# Nothing is looked up on a PATH another account could shape.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+
+tag=flanforge-host-key
+key_name=ssh_host_ed25519_key
+# The virtiofs device can appear after launchd starts this job.
+mount_attempts=30
+retry_seconds=1
+# Every path below is absolute under this prefix, which is empty in a guest.
+# Only the template's own test sets it.
+fixture_root=""
+
+usage() {
+  echo "usage: flanforge-host-key [--fixture-root <dir>]" >&2
+  exit 64
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --fixture-root)
+      [ "$#" -ge 2 ] || usage
+      fixture_root="$2"
+      retry_seconds=0
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
+if [ -n "${fixture_root}" ]; then
+  [[ "${fixture_root}" = /* && "${fixture_root}" != *..* ]] || usage
+fi
+
+mount_bin="${fixture_root}/sbin/mount_virtiofs"
+umount_bin="${fixture_root}/sbin/umount"
+keygen_bin="${fixture_root}/usr/bin/ssh-keygen"
+ssh_dir="${fixture_root}/etc/ssh"
+mountpoint="${fixture_root}/var/run/flanforge-host-key"
+
+log() { printf 'flanforge-host-key: %s\n' "$*" >&2; }
+
+# Root-only, so no other account reads the private half while it is mounted.
+umask 077
+mkdir -p "${mountpoint}"
+chmod 0700 "${mountpoint}"
+
+attempt=1
+until "${mount_bin}" "${tag}" "${mountpoint}" 2>/dev/null; do
+  if [ "${attempt}" -ge "${mount_attempts}" ]; then
+    log "no host-key share is attached; the image's key stays"
+    exit 0
+  fi
+  attempt=$((attempt + 1))
+  sleep "${retry_seconds}"
+done
+
+staged=""
+finish() {
+  [ -z "${staged}" ] || rm -f "${staged}" "${staged}.pub"
+  "${umount_bin}" "${mountpoint}" >/dev/null 2>&1 || true
+}
+trap finish EXIT
+
+source_key="${mountpoint}/${key_name}"
+if [ -L "${source_key}" ] || [ ! -f "${source_key}" ]; then
+  log "the share carries no host key; the installed key stays"
+  exit 0
+fi
+
+staged="$(mktemp "${ssh_dir}/.${key_name}.XXXXXX")"
+cp "${source_key}" "${staged}"
+chmod 0600 "${staged}"
+public="$("${keygen_bin}" -y -f "${staged}" 2>/dev/null)" \
+  || { log "the shared host key is not a usable private key"; exit 1; }
+case "${public}" in
+  "ssh-ed25519 "*) ;;
+  *) log "the shared host key is not Ed25519"; exit 1 ;;
+esac
+printf '%s\n' "${public}" > "${staged}.pub"
+chmod 0644 "${staged}.pub"
+# sshd starts per connection, so the next connection reads the new key.
+mv -f "${staged}" "${ssh_dir}/${key_name}"
+mv -f "${staged}.pub" "${ssh_dir}/${key_name}.pub"
+staged=""
+log "installed this machine's host key"

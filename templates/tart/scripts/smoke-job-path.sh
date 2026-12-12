@@ -37,23 +37,9 @@ run_bounded() {
 }
 
 echo "==> resolving simulator '${prewarm_target}'"
-device_id="$(SMOKE_PREWARM_TARGET="${prewarm_target}" \
-  xcrun simctl list --json devices available \
-  | SMOKE_PREWARM_TARGET="${prewarm_target}" python3 -c '
-import json
-import os
-import sys
-
-target = os.environ["SMOKE_PREWARM_TARGET"]
-inventory = json.load(sys.stdin)
-identifiers = [
-    device["udid"]
-    for devices in inventory.get("devices", {}).values()
-    for device in devices
-    if device.get("isAvailable", False) and device.get("name") == target
-]
-sys.stdout.write("\n".join(identifiers))
-')"
+device_id="$(xcrun simctl list --json devices available \
+  | /usr/bin/jq -r --arg target "${prewarm_target}" \
+    '(.devices // {})[][] | select(.isAvailable == true and .name == $target) | .udid')"
 [ "$(printf '%s\n' "${device_id}" | awk 'NF { count += 1 } END { print count + 0 }')" -eq 1 ] \
   || { echo "expected exactly one available simulator named '${prewarm_target}'" >&2; exit 1; }
 [[ "${device_id}" =~ ^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$ ]] \
@@ -102,11 +88,19 @@ final class FlanForgeSmokeTests: XCTestCase {
 SMOKE_TEST
 
 cd "${work_dir}"
-# Printed first so a scheme mismatch is readable in the failure output.
-xcodebuild -list
-echo "==> xcodebuild test on ${device_id}"
+# Xcode names this package's scheme FlanForgeSmoke, or FlanForgeSmoke-Package from Xcode 26 on.
+schemes="$(xcodebuild -list -json | /usr/bin/jq -r '.workspace.schemes[]?, .project.schemes[]?')"
+scheme=""
+for candidate in FlanForgeSmoke FlanForgeSmoke-Package; do
+  if printf '%s\n' "${schemes}" | grep -Fxq "${candidate}"; then
+    scheme="${candidate}"
+    break
+  fi
+done
+[ -n "${scheme}" ] || { printf 'no FlanForgeSmoke scheme; xcodebuild lists:\n%s\n' "${schemes}" >&2; exit 1; }
+echo "==> xcodebuild test -scheme ${scheme} on ${device_id}"
 run_bounded "${test_bound}" xcodebuild test \
-  -scheme FlanForgeSmoke \
+  -scheme "${scheme}" \
   -destination "platform=iOS Simulator,id=${device_id}" \
   -derivedDataPath "${work_dir}/DerivedData" \
   CODE_SIGNING_ALLOWED=NO

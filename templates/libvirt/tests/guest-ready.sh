@@ -5,6 +5,9 @@ set -Eeuo pipefail
 template_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/flanforge-guest-ready-tests.XXXXXX")"
 cleanup() {
+  if [ -n "${socket_agent_pid:-}" ]; then
+    kill "${socket_agent_pid}" 2>/dev/null || true
+  fi
   if [[ "${test_root}" == "${TMPDIR:-/tmp}/flanforge-guest-ready-tests."* ]]; then
     find "${test_root}" -depth -delete 2>/dev/null || true
   fi
@@ -64,11 +67,13 @@ chmod 0755 "${root}/usr/bin/cloud-init" "${root}/usr/bin/systemctl" \
   "${root}/usr/sbin/runuser" "${root}/usr/bin/id" "${runner_bin}"
 
 printf 'runner:2000\n' > "${job_account_file}"
-# The session gate tests for a socket exactly, so a fifo would not do.
-python3 - "${root}/run/user/2000/podman/podman.sock" <<'PY' || die "cannot create the fixture socket"
-import socket, sys
-socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).bind(sys.argv[1])
-PY
+# The session gate tests for a socket exactly, so a fifo would not do. An ssh-agent
+# serves one at the path until cleanup stops it.
+agent_output="$(ssh-agent -s -a "${root}/run/user/2000/podman/podman.sock")" \
+  || die "cannot create the fixture socket"
+socket_agent_pid="$(printf '%s\n' "${agent_output}" \
+  | sed -n 's/^SSH_AGENT_PID=\([0-9][0-9]*\);.*/\1/p')"
+[ -n "${socket_agent_pid}" ] || die "ssh-agent named no process"
 
 run_helper() {
   local output

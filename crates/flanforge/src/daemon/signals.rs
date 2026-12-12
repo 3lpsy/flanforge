@@ -49,31 +49,44 @@ pub(super) fn spawn_config_reload(
                     "file"
                 }
             };
-            stamp = reload(&config_path, &handle, &overrides, &events, trigger).await;
+            stamp = flanforge_trace_context::operation_result(
+                flanforge_trace_context::Operation::WorkerConfigReload,
+                reload(&config_path, &handle, &overrides, &events, trigger),
+            )
+            .await
+            .unwrap_or_else(|Rejected(stamp, _)| stamp);
         }
     });
 }
 
-/// Loads, validates, and applies; a failure changes nothing. Returns the stamp
-/// taken *before* the read, so a write landing during the reload is seen on the
-/// next tick instead of being recorded as already applied.
+/// A reload that changed nothing, with the stamp it read and why, for the span.
+struct Rejected(FileStamp, &'static str);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.1)
+    }
+}
+
+/// Loads, validates, and applies; a failure changes nothing. Either way it carries the stamp
+/// taken *before* the read, so a write landing during the reload is seen on the next tick
+/// instead of being recorded as already applied.
 async fn reload(
     path: &Path,
     handle: &ConfigHandle,
     overrides: &ConfigOverrides,
     events: &Arc<dyn EventSink>,
     trigger: &'static str,
-) -> FileStamp {
+) -> Result<FileStamp, Rejected> {
     let (stamp, loaded) = read_stamped(path, overrides).await;
     let config = match loaded {
         Ok(config) => config,
         Err(error) => {
             tracing::error!(path = %path.display(), trigger, %error, "configuration reload failed; keeping the running configuration");
-            return stamp;
+            return Err(Rejected(stamp, "the configuration did not load"));
         }
     };
-    let level = config.logging.level.clone();
-    let log_path = config.logging.path.clone();
+    let logging = config.logging.clone();
     match handle.apply(Arc::new(config)) {
         Ok(generation) => {
             tracing::debug!(trigger, generation, "configuration replaced");
@@ -86,15 +99,16 @@ async fn reload(
                     })),
                 )
                 .await;
-            if let Err(error) = flanforge_logging::configure(&level, log_path.as_deref()) {
+            if let Err(error) = super::run::apply_logging(&logging) {
                 tracing::warn!(%error, "cannot apply the reloaded logging settings");
             }
         }
         Err(error) => {
             tracing::error!(path = %path.display(), trigger, %error, "reloaded configuration is invalid; keeping the running configuration");
+            return Err(Rejected(stamp, "the reloaded configuration is invalid"));
         }
     }
-    stamp
+    Ok(stamp)
 }
 
 /// Stats before reading, so the stamp can only ever describe content at or
@@ -104,7 +118,7 @@ pub(super) async fn read_stamped(
     overrides: &ConfigOverrides,
 ) -> (
     FileStamp,
-    Result<flanforge_core::Config, flanforge_config::ConfigLoadError>,
+    Result<flanforge_config_model::Config, flanforge_config::ConfigLoadError>,
 ) {
     let stamp = file_stamp(path).await;
     (stamp, load_config_with_overrides(path, overrides).await)

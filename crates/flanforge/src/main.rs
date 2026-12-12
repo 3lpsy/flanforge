@@ -6,7 +6,7 @@ use flanforge_cli::{Arguments, DaemonCommand, TopCommand};
 use flanforge_commands::{
     run_allocation_command, run_config_command, run_daemon_command, run_hot_command,
     run_image_command, run_profile_command, run_reaper_command, run_runtime_command,
-    run_webui_command, selected_config_path,
+    run_update_command, run_webui_command, selected_config_path,
 };
 use flanforge_config::ConfigOverrides;
 
@@ -33,6 +33,8 @@ async fn run() -> Result<u8> {
             .map(|()| daemon::EXIT_OK)
             .map_err(Into::into);
     }
+    // Before parsing: a new release whose CLI or config load fails must still count its starts.
+    flanforge_updater::ensure_trial_start(env!("CARGO_PKG_VERSION"))?;
     let arguments = Arguments::parse();
     let config_path = selected_config_path(arguments.config)?;
     let overrides = ConfigOverrides::new(
@@ -44,7 +46,10 @@ async fn run() -> Result<u8> {
     if let TopCommand::Daemon(arguments) = &arguments.command
         && matches!(arguments.command, DaemonCommand::Run)
     {
-        return daemon::run_daemon(&config_path, &overrides).await;
+        return match daemon::run_daemon(&config_path, &overrides).await? {
+            daemon::DaemonExit::Stopped(status) => Ok(status),
+            daemon::DaemonExit::Restart(pending) => Err(pending.execute().into()),
+        };
     }
     run_command(arguments.command, &config_path, &overrides)
         .await
@@ -85,6 +90,9 @@ async fn run_command(
         }
         TopCommand::Webui(arguments) => {
             run_webui_command(config_path, arguments.command, overrides).await
+        }
+        TopCommand::Update(arguments) => {
+            run_update_command(config_path, arguments.command, overrides).await
         }
     }
 }

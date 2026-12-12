@@ -20,8 +20,8 @@ purpose runner. A single daemon, `flanforged`, drives two backends:
 ```
 
 The **Forgejo server** hosts the repositories and workflows, issues the OIDC
-identity token the allocator job presents, and serves the repository-scoped
-ephemeral runner registration the guest uses.
+identity token the allocator job presents, registers the ephemeral runner the
+guest uses, and removes that runner once its job is done.
 
 The **VM host** runs `flanforged`. It verifies each request, maps it to a 
 server-owned profile, drives the backend, registers and supervises the one-job runner, 
@@ -50,16 +50,31 @@ The configuration lives at
 `~/Library/Application Support/flanforge/config.toml` on macOS and
 `/etc/flanforge/config.toml` on Linux. Both backends also need:
 
-- **A Forgejo instance with Actions enabled**, and at least one existing runner
-  to run the allocator job.
-- **A Forgejo API token**, in a file readable only by the service account. The
-  daemon uses it against the repository-scoped runner endpoints of every repository named by a
-  profile, so it needs repository read and write there.
-- **The `flanforged` binary** for the host.
+- **Forgejo 15 or newer with Actions enabled**, and at least one existing
+  runner to run the allocator job.
+- **A read-only Forgejo API token** (`read:repository`), in a file readable
+  only by the service account. On Forgejo 16 and newer its account only needs
+  read access to every repository a profile names. Forgejo 15 lists jobs only
+  to repository owners, so there the account also needs admin on those
+  repositories through an organization team; the token stays read-only, but
+  the account itself can administer them.
+- **One runner registration token per served repository**, from the
+  repository's runner settings or `forgejo actions generate-runner-token`, in
+  a JSON file readable only by the service account:
+  `{"owner/repo": "<token>"}`. The daemon registers each allocation's
+  ephemeral runner with it, re-reads the file on every registration, and never
+  hands it to a guest.
+- **Forgejo's `cron.cleanup_offline_runners`** enabled with
+  `GLOBAL_SCOPE_ONLY = false` and an `OLDER_THAN` of several days. FlanForge
+  deletes no runner: Forgejo removes each one after its job, and this cron
+  removes the ones an allocation registered but never used. It is
+  instance-wide, so it also removes any persistent runner offline that long.
+- **The `flanforged` binary** for the host: `just public-build` builds it
+  ([ci/public/README.md](ci/public/README.md)), and GitHub releases carry unsigned builds.
 
 On libvirt the daemon does not have to run on the VM host itself; a remote
 connection URI lets it run in a container or on another machine. See
-[crates/flanforge-runtime-libvirt/README.md](crates/flanforge-runtime-libvirt/README.md).
+[crates/runtime-libvirt/README.md](crates/runtime-libvirt/README.md).
 
 ## Setup
 
@@ -111,7 +126,8 @@ examples. These are the settings that must be right before the daemon is
 useful at all:
 
 - `forgejo.api_url` and `forgejo.api_token_file` — the instance API root and
-  the token file from Requirements.
+  the token file from Requirements. `forgejo.registration_tokens_file`
+  defaults to `registration-tokens.json` beside the API token file.
 - `oidc.issuer`, `oidc.jwks_url`, `oidc.audience` — the issuer is
   `<instance>/api/actions` and the JWKS URL is
   `<instance>/api/actions/.well-known/keys`; confirm both against the
@@ -128,11 +144,12 @@ useful at all:
 - `guest.runner_user` — the unprivileged account the base image provides and
   every job runs as.
 - `[guest.ssh]` — required on Tart, where SSH is the only guest control
-  channel: `identity_file` is the private key matching the base's account, and
-  `known_hosts_file` plus `host_key_alias` pin the template's shared host key.
-  On libvirt the default channel is the QEMU guest agent, so the table is
-  optional and exists only to seed break-glass login; the daemon pins a freshly
-  generated key per allocation there, and both anchor keys are rejected.
+  channel: `identity_file` is the private key matching the base's account. The
+  daemon generates and pins a host key per machine and shares it into the
+  guest at boot, so there is no host key to record. On libvirt the default
+  channel is the QEMU guest agent, so the table is optional and exists only to
+  seed break-glass login; the daemon pins a freshly generated key per
+  allocation there too, and both anchor keys are rejected.
 - `[profiles.<name>]` — `repository`, `template` (the base name from step 1),
   a `runner_label` unique across profiles, `job_name`, and the
   `allowed_workflows` / `allowed_events` / `allowed_refs` policy the signed
@@ -140,13 +157,12 @@ useful at all:
 
 Every option, its default, and the precedence of TOML, `FLANFORGE__`
 environment variables, and `--set` overrides:
-[crates/flanforge-config/README.md](crates/flanforge-config/README.md).
+[crates/config/README.md](crates/config/README.md).
 
 ### 3. Install, grant privileges, and start
 
 `daemon install` validates the configuration and writes files. MacOS
-may complain about certain privileges due to `flanforge` being unsigned
-so desktop access may be required.
+may ask for certain privileges, so desktop access may be required.
 
 ```sh
 flanforged daemon install
@@ -173,19 +189,23 @@ network, storage headroom, guest key, and service-user access — without
 changing anything. `flanforged runtime smoke --profile <name>` boots and
 removes one profile-sized guest with no Forgejo job involved.
 
-On MacOS, three permissions may be required to be approved on each install:
-Application Firewall, removable volumes, and local network. `daemon priv --grant-firewall` 
-grants the firewall, the only gate a command can grant; `--prompt` performs the guarded
-access so macOS raises the two consent prompts while you are there to answer
-them, and `--check` reports without changing anything. The two are independent
-and can be combined. On Linux, `daemon priv` is report-only.
+On MacOS, three permissions may need approving: Application Firewall,
+removable volumes, and local network. Signed release binaries keep one
+long-lived identity. The operator has seen no consent prompt across upgrades of
+the signed daemon since 0.16.x, and the 0.16.0 to 0.16.4 upgrade built a template
+on the external volume without one. A locally built or unsigned public binary
+asks again each time. `daemon priv --grant-firewall` grants the firewall, the only
+gate a command can grant; `--prompt` performs the guarded access so macOS raises the
+two consent prompts while you are there to answer them, and `--check` reports
+without changing anything. The two are independent and can be combined. On
+Linux, `daemon priv` is report-only.
 
 On its first start the daemon writes `operator.token` into `runtime.state_dir`. 
 `flanforged allocation` and `flanforged reaper` read it to
 reach the host-only endpoint.
 
 Every command and flag:
-[crates/flanforge-cli/README.md](crates/flanforge-cli/README.md).
+[crates/cli/README.md](crates/cli/README.md).
 
 ### 4. Wire up the consumer workflow
 
@@ -200,7 +220,8 @@ runner label, and the daemon URL. Three things must line up:
   `oidc.audience`. Forgejo defaults an unspecified audience to something else,
   and the token is then rejected.
 - The workflow's file name appears in the profile's `allowed_workflows`, and
-  the guest job's `name` equals the profile's `job_name`. The daemon binds the
+  the guest job's `name` equals the profile's `job_name` by default. A request
+  may select another exact name from `allowed_job_names`. The daemon binds the
   guest runner to exactly one waiting job with that name in the signed run.
 
 The allocator job POSTs `/v1/allocations` and gets back a runner label once the
@@ -215,22 +236,39 @@ The daemon serves a web UI at `/ui` on `server.listen`, enabled by default
 and the daemon log, and edits the configuration in place, with sensitive keys
 view-only.
 
+A deployment tool can own part of the configuration through a managed config
+(`$FLANFORGE_MANAGED_CONFIG`, or `managed.d/` beside the config file). What it
+defines, setting by setting and whole profile by profile, applies without a
+restart and is read-only in the UI; everything else stays editable there.
+Start with `[managed] mode = "plan"` to log what it would change, then switch
+to `"managed"`
+([crates/config/README.md](crates/config/README.md#managed-config)).
+
 Sign-in uses the daemon's own accounts — bootstrap the first with
 `flanforged webui user add` — with optional OIDC single sign-on under
-`[webui.oidc]`. `webui.public_read_only` opens the state views, and nothing
-else, to anonymous callers.
+`[webui.oidc]`, which admits only the subjects or groups its access lists name.
+`webui.public_read_only` opens the state views, and nothing else, to anonymous
+callers.
+
+Every `/ui` and `/api/v1` response carries a `Content-Security-Policy` that
+keeps scripts, styles, images and connections on the daemon's own origin and
+forbids framing. A reverse proxy should pass it through.
+
+Browser RUM to OpenObserve is available and off by default: `[webui.rum]`
+turns it on for signed-in pages ([docs/RUM.md](docs/RUM.md)). No build carries
+settings that enable it.
 
 ## Documentation
 
-- [crates/flanforge-config/README.md](crates/flanforge-config/README.md) —
+- [crates/config/README.md](crates/config/README.md) —
   every configuration option.
-- [crates/flanforge-cli/README.md](crates/flanforge-cli/README.md) — every
+- [crates/cli/README.md](crates/cli/README.md) — every
   `flanforged` command.
-- [crates/flanforge-manager/README.md](crates/flanforge-manager/README.md) —
+- [crates/manager/README.md](crates/manager/README.md) —
   allocation lifecycle, admission, and warm per-project bases.
-- [crates/flanforge-runtime-tart/README.md](crates/flanforge-runtime-tart/README.md)
+- [crates/runtime-tart/README.md](crates/runtime-tart/README.md)
   — Tart backend behaviour.
-- [crates/flanforge-runtime-libvirt/README.md](crates/flanforge-runtime-libvirt/README.md)
+- [crates/runtime-libvirt/README.md](crates/runtime-libvirt/README.md)
   — libvirt backend, remote connection URIs, and container deployment.
 - [webui/README.md](webui/README.md) — building the web UI.
 - [templates/tart/README.md](templates/tart/README.md) — building the macOS
@@ -244,7 +282,6 @@ else, to anonymous callers.
   as its first guest step and creates a fresh mode-0600 marker only as its last;
   FlanForge verifies that handoff and retains the producer-owned guest state.
 - [examples/allocate.sh](examples/allocate.sh),
-  [examples/allocate.py](examples/allocate.py),
   [examples/allocator.js](examples/allocator.js), and
   [examples/allocator-patient.sh](examples/allocator-patient.sh) — drop-in
   allocator clients.

@@ -1,0 +1,20 @@
+# wasm32 only (hence not in default-members). The warm-image table two screens share.
+[package]
+name = "flanforge-webui-component-warm-images"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+flanforge-webui-component-table = { workspace = true }
+flanforge-webui-component-widgets = { workspace = true }
+flanforge-webui-provider-api = { workspace = true }
+flanforge-webui-provider-session = { workspace = true }
+flanforge-wire = { workspace = true }
+wasm-bindgen = { workspace = true }
+web-sys = { workspace = true, features = ["Window", "Document", "HtmlElement"] }
+
+[lints]
+workspace = true

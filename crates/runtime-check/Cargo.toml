@@ -1,0 +1,22 @@
+[package]
+name = "flanforge-runtime-check"
+description = "Starts an exact flanforged executable against libvirt's in-process mock and checks what it serves"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+reqwest = { workspace = true }
+rustix = { workspace = true, features = ["fs", "process"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+toml_edit = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

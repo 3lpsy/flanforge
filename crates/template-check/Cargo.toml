@@ -1,0 +1,14 @@
+[package]
+name = "flanforge-template-check"
+description = "Lints the templates, CI scripts and workflows and runs the host-independent template and example tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The checks are its tests, so it builds nothing outside them.
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

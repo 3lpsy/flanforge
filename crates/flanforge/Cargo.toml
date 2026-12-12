@@ -10,6 +10,9 @@ name = "flanforged"
 path = "src/main.rs"
 
 [dependencies]
+async-trait = { workspace = true }
+flanforge-telemetry = { workspace = true }
+flanforge-trace-context = { workspace = true }
 anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
@@ -17,16 +20,20 @@ flanforge-auth = { workspace = true }
 flanforge-cli = { workspace = true }
 flanforge-commands = { workspace = true }
 flanforge-config = { workspace = true }
-flanforge-core = { workspace = true }
+flanforge-paths = { workspace = true }
+flanforge-config-model = { workspace = true }
+flanforge-identifiers = { workspace = true }
 flanforge-forgejo = { workspace = true }
 flanforge-logging = { workspace = true }
 flanforge-handlers = { workspace = true }
 flanforge-manager = { workspace = true }
+flanforge-provisioning-routes = { workspace = true }
 flanforge-router = { workspace = true }
+flanforge-wire.workspace = true
 flanforge-webui-auth = { workspace = true }
 flanforge-webui-routes = { workspace = true }
 flanforge-routes = { workspace = true }
-flanforge-runtime = { workspace = true }
+flanforge-updater = { workspace = true }
 flanforge-migrations = { workspace = true }
 flanforge-orm = { workspace = true }
 sea-orm = { workspace = true }
@@ -43,9 +50,9 @@ flanforge-runtime-tart = { workspace = true }
 flanforge-runtime-libvirt = { workspace = true }
 
 [dev-dependencies]
-async-trait = { workspace = true }
+flanforge-core = { workspace = true }
 flanforge-test-support = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 toml = { workspace = true }
 tower = { workspace = true }

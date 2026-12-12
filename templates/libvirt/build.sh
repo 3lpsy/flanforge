@@ -259,6 +259,9 @@ fi
 
 require_command qemu-img
 require_command qemu-system-x86_64
+# The QEMU plugin writes the cloud-init seed ISO with the first of these it finds.
+command -v xorriso >/dev/null 2>&1 || command -v mkisofs >/dev/null 2>&1 \
+  || die "xorriso (or mkisofs) is required to write the cloud-init seed ISO"
 [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ] \
   || die "/dev/kvm must be readable and writable by the image builder"
 

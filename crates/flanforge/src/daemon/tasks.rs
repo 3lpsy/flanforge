@@ -1,9 +1,61 @@
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use flanforge_core::Config;
+use flanforge_config::ConfigOverrides;
+use flanforge_config_model::Config;
 use flanforge_manager::{AllocationManager, ConfigHandle};
-use tokio::sync::watch;
+use flanforge_store::EventSink;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
+
+use super::{
+    managed::{MANAGED_POLL, ManagedLoop, ManagedStart, spawn_managed_reconcile},
+    signals::{FileStamp, spawn_config_reload},
+};
+
+/// What the daemon's background tasks share once the listener is bound.
+pub(super) struct Background {
+    pub(super) config_path: PathBuf,
+    pub(super) stamp: FileStamp,
+    pub(super) overrides: ConfigOverrides,
+    pub(super) handle: Arc<ConfigHandle>,
+    pub(super) manager: AllocationManager,
+    pub(super) events: Arc<dyn EventSink>,
+    pub(super) reload_now: Arc<Notify>,
+    pub(super) managed: Option<ManagedStart>,
+}
+
+/// The managed reconcile, the live-file reload, the hot-pool drain and the
+/// reaper, all stopped by `shutdown`.
+pub(super) fn spawn_background(background: Background, shutdown: &CancellationToken) {
+    if let Some(start) = background.managed {
+        spawn_managed_reconcile(
+            ManagedLoop {
+                live: background.config_path.clone(),
+                managed: start.path,
+                reconciler: start.reconciler,
+                manager: background.manager.clone(),
+                handle: Arc::clone(&background.handle),
+                events: Arc::clone(&background.events),
+                reload_now: Arc::clone(&background.reload_now),
+                poll: MANAGED_POLL,
+            },
+            shutdown.clone(),
+        );
+    }
+    spawn_config_reload(
+        background.config_path,
+        background.stamp,
+        Arc::clone(&background.handle),
+        background.overrides,
+        background.events,
+        background.reload_now,
+        shutdown.clone(),
+    );
+    // A reload that resizes or repoints a profile must drain that profile's
+    // pool now, not at the next sweep: `reap_interval_hours` may be a day.
+    background.manager.spawn_hot_reload_watch(shutdown.clone());
+    spawn_reaper(background.manager, background.handle, shutdown.clone());
+}
 
 /// Spawns the periodic sweep; not spawned when `reap_interval_hours` is zero.
 pub(super) fn spawn_reaper(

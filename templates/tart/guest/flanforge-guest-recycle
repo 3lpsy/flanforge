@@ -12,6 +12,9 @@
 # next allocation clones. So every gate below is terminal, and there is no
 # retry code — waiting cannot make a dirty machine clean.
 set -Eeuo pipefail
+# The job account owns folders on its own PATH, so no tool is looked up there.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 
 schema=1
 contract=1
@@ -64,7 +67,9 @@ if [ -n "${fixture_root}" ]; then
   [[ "${fixture_root}" = /* && "${fixture_root}" != *..* ]] || usage
 fi
 
-jq_bin="${fixture_root}/usr/local/bin/jq"
+# macOS 15 and later ship jq. GNU timeout is the gtimeout of Homebrew's
+# coreutils, which the image installs; Apple silicon Homebrew skips /usr/local.
+jq_bin="${fixture_root}/usr/bin/jq"
 id_bin="${fixture_root}/usr/bin/id"
 kill_bin="${fixture_root}/bin/kill"
 pgrep_bin="${fixture_root}/usr/bin/pgrep"
@@ -75,18 +80,23 @@ simctl_bin="${fixture_root}/usr/bin/xcrun"
 crontab_bin="${fixture_root}/usr/bin/crontab"
 diskutil_bin="${fixture_root}/usr/sbin/diskutil"
 mount_bin="${fixture_root}/sbin/mount"
-timeout_bin="${fixture_root}/usr/local/bin/timeout"
+timeout_bin="${fixture_root}/opt/homebrew/bin/gtimeout"
 df_bin="${fixture_root}/bin/df"
 sntp_bin="${fixture_root}/usr/bin/sntp"
+stat_bin="${fixture_root}/usr/bin/stat"
 tailscale_bin="${fixture_root}/opt/homebrew/bin/tailscale"
 account_home="${fixture_root}/Users/${account_name}"
 runner_bin="${account_home}/bin/forgejo-runner"
+
+# jq sources ~/.jq into every filter, and a job owns that home: a planted
+# `def to_entries: empty;` would hide every booted simulator.
+jq_run() { HOME=/var/empty "${jq_bin}" "$@"; }
 
 # One line, bounded, and built field by field so no guest byte can forge JSON.
 emit() {
   local gate="$1" state="$2" detail="$3" code="$4" clean="$5"
   detail="$(printf '%s' "${detail}" | tr -c '\40-\176' ' ' | cut -c1-256)"
-  "${jq_bin}" -cn \
+  jq_run -cn \
     --argjson schema "${schema}" \
     --argjson contract "${contract}" \
     --argjson clean "${clean}" \
@@ -107,7 +117,7 @@ emit() {
 }
 
 for tool in "${jq_bin}" "${id_bin}" "${kill_bin}" "${pgrep_bin}" "${ps_bin}" \
-  "${launchctl_bin}" "${security_bin}" "${timeout_bin}" "${df_bin}"; do
+  "${launchctl_bin}" "${security_bin}" "${timeout_bin}" "${df_bin}" "${stat_bin}"; do
   if [ ! -x "${tool}" ]; then
     # jq itself may be the missing tool, so this one report is hand-built from
     # a path reduced to characters that cannot escape a JSON string.
@@ -170,13 +180,145 @@ done
 # `$( )`: a command substitution forks a copy of this shell, which is owned by
 # the job account and alive while pgrep runs, so the gate would count itself.
 survivor_file="$(mktemp "${fixture_root}/tmp/flanforge-recycle.XXXXXX" 2>/dev/null || printf '')"
-[ -n "${survivor_file}" ] \
+agent_file="$(mktemp "${fixture_root}/tmp/flanforge-recycle.XXXXXX" 2>/dev/null || printf '')"
+service_file="$(mktemp "${fixture_root}/tmp/flanforge-recycle.XXXXXX" 2>/dev/null || printf '')"
+[ -n "${survivor_file}" ] && [ -n "${agent_file}" ] && [ -n "${service_file}" ] \
   || emit processes unreadable "the job account's process listing cannot be taken" 11 false
-trap 'rm -f "${survivor_file}"' EXIT
+trap 'rm -f "${survivor_file}" "${agent_file}" "${service_file}"' EXIT
 
-# Everything the job account owns that is not this reset, as both a killable
-# pid list and a reportable one. Re-taken rather than cached: the kill step and
-# the verify gate are the same question asked before and after.
+# Apple's per-user agents that launchd runs in the job account's own domain and
+# keeps alive, so a kill only makes launchd start them again. Only labels whose
+# sealed code loads nothing a job can write belong here.
+launchd_agents=(com.apple.distnoted.xpc.agent com.apple.cfprefsd.xpc.agent)
+
+# One `launchctl print` service block into agent_path and, for a running service,
+# agent_pid; both stay empty otherwise. A job can put newlines in what launchd
+# prints, such as an environment value, so a block that closes early or repeats
+# a property is not launchd's.
+agent_pid=""
+agent_path=""
+ensure_agent_listing_read() {
+  local line depth=0 is_closed=false pids=0 paths=0 pid="" path=""
+  agent_pid=""
+  agent_path=""
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -n "${line}" ] || continue
+    [ "${is_closed}" = false ] || return 0
+    case "${line}" in
+      *"{") depth=$((depth + 1)); continue ;;
+      "}"*)
+        depth=$((depth - 1))
+        [ "${depth}" -gt 0 ] || is_closed=true
+        continue
+        ;;
+    esac
+    # The service's own properties sit one level in; a nested block's are not its pid.
+    [ "${depth}" -eq 1 ] || continue
+    case "${line}" in
+      "pid = "*) pid="${line#pid = }"; pids=$((pids + 1)) ;;
+      "path = "*) path="${line#path = }"; paths=$((paths + 1)) ;;
+    esac
+  done < "${agent_file}"
+  if [ "${is_closed}" = true ] && [ "${pids}" -le 1 ] && [ "${paths}" -eq 1 ]; then
+    agent_pid="${pid}"
+    agent_path="${path}"
+  fi
+}
+
+# The pids launchd reports for those agents, kept only while the service is
+# Apple's definition on the sealed volume: a job can load its own plist under
+# the same label, but it cannot write /System. Read from a file, not a `$( )`.
+launchd_pids=" "
+ensure_launchd_agent_pids() {
+  local domain label
+  launchd_pids=" "
+  for domain in gui user; do
+    for label in "${launchd_agents[@]}"; do
+      "${launchctl_bin}" print "${domain}/${account_uid}/${label}" > "${agent_file}" 2>/dev/null \
+        || continue
+      ensure_agent_listing_read
+      [[ "${agent_pid}" =~ ^[0-9]+$ ]] || continue
+      [ "${agent_path}" = "/System/Library/LaunchAgents/${label}.plist" ] || continue
+      launchd_pids="${launchd_pids}${agent_pid} "
+    done
+  done
+}
+
+# The labels one of the account's launchd domains lists, one per line into
+# service_file. A listing whose shape is not launchd's could hide a service, so
+# it fails the machine rather than being read past.
+ensure_domain_services_read() {
+  local domain="$1" line depth=0 blocks=0 is_closed=false is_listing=false label
+  : > "${service_file}"
+  "${launchctl_bin}" print "${domain}/${account_uid}" > "${agent_file}" 2>/dev/null || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -n "${line}" ] || continue
+    [ "${is_closed}" = false ] \
+      || emit launchd unreadable "the ${domain} domain listing continues past its end" 11 false
+    case "${line}" in
+      *"{")
+        depth=$((depth + 1))
+        if [ "${depth}" -eq 2 ] && [ "${line}" = "services = {" ]; then
+          is_listing=true
+          blocks=$((blocks + 1))
+        fi
+        continue
+        ;;
+      "}"*)
+        [ "${depth}" -eq 2 ] && is_listing=false
+        depth=$((depth - 1))
+        [ "${depth}" -gt 0 ] || is_closed=true
+        continue
+        ;;
+    esac
+    [ "${is_listing}" = true ] && [ "${depth}" -eq 2 ] || continue
+    # pid, last exit status and label: a label with a space would read as another.
+    [[ "${line}" =~ ^[0-9-]+[[:space:]]+[^[:space:]]+[[:space:]]+([A-Za-z0-9._@:-]{1,255})$ ]] \
+      || emit launchd unreadable "the ${domain} domain lists a service this gate cannot name" 11 false
+    label="${BASH_REMATCH[1]}"
+    printf '%s\n' "${label}" >> "${service_file}"
+  done < "${agent_file}"
+  [ "${is_closed}" = true ] && [ "${blocks}" -eq 1 ] \
+    || emit launchd unreadable "the ${domain} domain listing is not launchd's" 11 false
+}
+
+# A definition the image installed: a job writes only where it owns, so neither
+# the file nor its folder may be the account's. Ownership is read without
+# following links, so a link the job made is the job's.
+is_image_definition() {
+  local path="$1" owner folder_owner
+  [[ "${path}" = /* ]] || return 1
+  owner="$("${stat_bin}" -f %u "${fixture_root}${path}" 2>/dev/null)" || return 1
+  folder_owner="$("${stat_bin}" -f %u "${fixture_root}$(dirname "${path}")" 2>/dev/null)" \
+    || return 1
+  [[ "${owner}" =~ ^[0-9]+$ && "${folder_owner}" =~ ^[0-9]+$ ]] || return 1
+  [ "${owner}" != "${account_uid}" ] && [ "${folder_owner}" != "${account_uid}" ]
+}
+
+# Every service in the account's domains that the image did not define: one a
+# job bootstrapped from any path, or submitted with no file at all. Unlike a
+# process, it outlives a kill: launchd starts it again on its schedule.
+job_services=""
+ensure_job_services() {
+  local domain label
+  job_services=""
+  for domain in gui user; do
+    ensure_domain_services_read "${domain}"
+    while IFS= read -r label; do
+      "${launchctl_bin}" print "${domain}/${account_uid}/${label}" > "${agent_file}" 2>/dev/null \
+        || continue
+      ensure_agent_listing_read
+      is_image_definition "${agent_path}" && continue
+      job_services="${job_services}${domain}/${account_uid}/${label} "
+    done < "${service_file}"
+  done
+}
+
+# Everything the job account owns that is not this reset or launchd's own
+# agents, as both a killable pid list and a reportable one. Re-taken rather than
+# cached: the kill step and the verify gate are the same question asked twice.
 survivor_list=""
 kill_pids=""
 ensure_job_processes() {
@@ -184,9 +326,10 @@ ensure_job_processes() {
   survivor_list=""
   kill_pids=""
   "${pgrep_bin}" -u "${account_uid}" -l > "${survivor_file}" 2>/dev/null || true
+  ensure_launchd_agent_pids
   while read -r pid name; do
     [[ "${pid}" =~ ^[0-9]+$ ]] || continue
-    case "${own_pids}" in *" ${pid} "*) continue ;; esac
+    case "${own_pids}${launchd_pids}" in *" ${pid} "*) continue ;; esac
     survivor_list="${survivor_list}${pid} ${name} "
     kill_pids="${kill_pids}${pid} "
   done < "${survivor_file}"
@@ -215,21 +358,29 @@ if [ -x "${simctl_bin}" ] && [ "${simulator_reset}" != none ]; then
         | awk -F'"' '/CFBundleIdentifier/ { print $(NF - 1) }' \
         | grep -v '^com\.apple\.' || true)
     done < <("${timeout_bin}" 60 "${simctl_bin}" simctl list devices booted -j 2>/dev/null \
-      | "${jq_bin}" -r '.devices | to_entries[] | .value[] | .udid' 2>/dev/null || true)
+      | jq_run -r '.devices | to_entries[] | .value[] | .udid' 2>/dev/null || true)
   fi
 fi
 
 # 2. Every process the job account owns. On macOS that is the runner user's
 #    launchd domain, not just a kill, because a job can install a LaunchAgent
-#    and persist itself.
+#    and persist itself. Over SSH the account has no GUI session, so what a
+#    job loads lands in its user domain.
 while read -r agent; do
   [ -n "${agent}" ] || continue
   label="$(basename "${agent}")"
   label="${label%.plist}"
   mutate "${launchctl_bin}" bootout "gui/${account_uid}/${label}"
+  mutate "${launchctl_bin}" bootout "user/${account_uid}/${label}"
 done < <(find "${account_home}/Library/LaunchAgents" -maxdepth 1 -name '*.plist' \
   2>/dev/null || true)
 mutate rm -rf "${account_home}/Library/LaunchAgents"
+# What a job loaded from anywhere else, or submitted with no file, has no plist
+# above to name it, so the domains are asked what they hold.
+ensure_job_services
+for service in ${job_services}; do
+  mutate "${launchctl_bin}" bootout "${service}"
+done
 # User cron and at, which outlive a launchd domain teardown. `-u` is root's
 # spelling of it; as the account itself the bare form is the same edit.
 if [ -x "${crontab_bin}" ]; then
@@ -269,11 +420,15 @@ mutate rm -rf \
   "${account_home}/_actions" \
   "${account_home}/_temp" \
   "${account_home}/actions-runner"
-find "${fixture_root}/tmp" -mindepth 1 -maxdepth 1 -user "${account_uid}" \
+# /tmp is a symlink on macOS, and find enters a symlinked start only with -H.
+find -H "${fixture_root}/tmp" -mindepth 1 -maxdepth 1 -user "${account_uid}" \
   -exec rm -rf {} + >/dev/null 2>&1 || true
-find "${fixture_root}/private/var/folders" -maxdepth 4 -user "${account_uid}" \
-  -name 'T' -type d -exec find {} -mindepth 1 -maxdepth 1 -exec rm -rf {} + \; \
-  >/dev/null 2>&1 || true
+# The account's own TMPDIR, emptied one directory at a time: find refuses a
+# second {} in one -exec, so the two finds cannot be nested.
+while IFS= read -r -d '' temp_dir; do
+  find "${temp_dir}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + >/dev/null 2>&1 || true
+done < <(find "${fixture_root}/private/var/folders" -mindepth 3 -maxdepth 3 \
+  -user "${account_uid}" -name T -type d -print0 2>/dev/null || true)
 
 # 5. Credential caches. The keychain the job unlocked or added to goes whole:
 #    a per-item denylist cannot bound what a job put there.
@@ -339,7 +494,7 @@ free_mb="$("${df_bin}" -m "${account_home}" 2>/dev/null | awk 'NR == 2 { print $
 # it is the only one that needs asking rather than doing.
 if [ -x "${tailscale_bin}" ]; then
   tailscale_state="$("${timeout_bin}" 20 "${tailscale_bin}" status --json 2>/dev/null \
-    | "${jq_bin}" -r '.BackendState // ""' 2>/dev/null || printf '')"
+    | jq_run -r '.BackendState // ""' 2>/dev/null || printf '')"
   tailscale_state="$(printf '%s' "${tailscale_state}" | tr -cd 'A-Za-z' | cut -c1-32)"
   case "${tailscale_state}" in
     ""|NeedsLogin|NoState) ;;
@@ -348,8 +503,16 @@ if [ -x "${tailscale_bin}" ]; then
   esac
 fi
 
+# A service the job defined starts again on its own schedule, so one the bootout
+# above did not remove is the previous job, waiting.
+ensure_job_services
+if [ -n "${job_services}" ]; then
+  emit launchd surviving \
+    "the job account still defines services: $(printf '%s' "${job_services}" | cut -c1-200)" 11 false
+fi
+
 # The gate the whole reset is for: anything the job account still owns that is
-# not this reset itself is the previous job, still present.
+# neither this reset nor an agent launchd keeps is the previous job, still present.
 ensure_job_processes
 survivors="$(printf '%s' "${survivor_list}" | cut -c1-200)"
 if [ -n "${survivors}" ]; then

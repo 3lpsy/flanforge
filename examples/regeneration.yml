@@ -3,7 +3,7 @@
 # Nothing here ships: no release, no artifacts.
 #
 # Copy into a consumer repository and name it in the profile's
-# `regeneration_workflow`. See crates/flanforge-manager/README.md.
+# `regeneration_workflow`. See crates/manager/README.md.
 name: regeneration
 
 on:
@@ -19,9 +19,6 @@ concurrency:
   group: regeneration
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
 jobs:
   allocate-macos:
     runs-on: linux-runner-label
@@ -36,7 +33,7 @@ jobs:
       - name: Request a macOS allocation
         id: allocate
         env:
-          FLANFORGED_URL: ${{ vars.FLANFORGED_URL }}
+          FLANFORGED_URL: ${{ vars.FLANFORGE_MACOS_URL }}
           FLANFORGE_PROFILE: myproject
           # Deliberately not warm: regeneration builds the caches, so it must
           # start from the trusted base rather than the image it replaces.

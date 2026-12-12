@@ -1613,7 +1613,7 @@ checksum = "26b73573e6edcd2af0cdf47bd6cb58f0b3839491263c314eaad1ccf24430e1de"
 
 [[package]]
 name = "flanforge"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1623,22 +1623,29 @@ dependencies = [
  "flanforge-cli",
  "flanforge-commands",
  "flanforge-config",
+ "flanforge-config-model",
  "flanforge-core",
  "flanforge-forgejo",
  "flanforge-handlers",
+ "flanforge-identifiers",
  "flanforge-logging",
  "flanforge-manager",
  "flanforge-migrations",
  "flanforge-orm",
+ "flanforge-paths",
+ "flanforge-provisioning-routes",
  "flanforge-router",
  "flanforge-routes",
- "flanforge-runtime",
  "flanforge-runtime-libvirt",
  "flanforge-runtime-tart",
  "flanforge-store",
+ "flanforge-telemetry",
  "flanforge-test-support",
+ "flanforge-trace-context",
+ "flanforge-updater",
  "flanforge-webui-auth",
  "flanforge-webui-routes",
+ "flanforge-wire",
  "sea-orm",
  "serde_json",
  "tempfile",
@@ -1650,14 +1657,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "flanforge-apiclient"
+version = "0.19.0"
+dependencies = [
+ "flanforge-wire",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "flanforge-auth"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "axum",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-trace-context",
  "http",
  "jsonwebtoken",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
@@ -1670,20 +1695,24 @@ dependencies = [
 
 [[package]]
 name = "flanforge-cli"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "clap",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
 ]
 
 [[package]]
 name = "flanforge-commands"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "flanforge-cli",
  "flanforge-config",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
  "flanforge-libvirt-operator",
  "flanforge-manager",
  "flanforge-paths",
@@ -1691,6 +1720,7 @@ dependencies = [
  "flanforge-service-launchctl",
  "flanforge-service-systemd",
  "flanforge-test-support",
+ "flanforge-update",
  "flanforge-wire",
  "reqwest",
  "serde",
@@ -1705,9 +1735,10 @@ dependencies = [
 
 [[package]]
 name = "flanforge-config"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
- "flanforge-core",
+ "flanforge-config-model",
+ "flanforge-identifiers",
  "flanforge-paths",
  "flanforge-test-support",
  "fs2",
@@ -1723,24 +1754,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "flanforge-core"
-version = "0.6.3"
+name = "flanforge-config-model"
+version = "0.19.0"
 dependencies = [
+ "flanforge-identifiers",
  "flanforge-paths",
  "flanforge-utils",
  "serde",
- "serde_json",
  "shell-words",
  "thiserror 2.0.20",
  "toml",
  "url",
+]
+
+[[package]]
+name = "flanforge-core"
+version = "0.19.0"
+dependencies = [
+ "flanforge-config-model",
+ "flanforge-identifiers",
+ "flanforge-utils",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
  "uuid",
  "validator",
 ]
 
 [[package]]
 name = "flanforge-extractors"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "axum",
  "flanforge-orm",
@@ -1755,11 +1798,16 @@ dependencies = [
 
 [[package]]
 name = "flanforge-forgejo"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "axum",
+ "flanforge-auth",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
  "flanforge-test-support",
+ "flanforge-trace-context",
+ "flanforge-utils",
  "reqwest",
  "serde",
  "serde_json",
@@ -1774,11 +1822,14 @@ dependencies = [
 
 [[package]]
 name = "flanforge-handlers"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "flanforge-config",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-forgejo",
+ "flanforge-identifiers",
  "flanforge-manager",
  "flanforge-migrations",
  "flanforge-orm",
@@ -1798,10 +1849,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "flanforge-libvirt-operator"
-version = "0.6.3"
+name = "flanforge-identifiers"
+version = "0.19.0"
 dependencies = [
+ "serde",
+ "thiserror 2.0.20",
+ "validator",
+]
+
+[[package]]
+name = "flanforge-libvirt-operator"
+version = "0.19.0"
+dependencies = [
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
  "flanforge-libvirt-wire",
  "flanforge-runtime-libvirt",
  "flanforge-store",
@@ -1814,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "flanforge-libvirt-wire"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "flanforge-utils",
  "roxmltree",
@@ -1828,8 +1890,12 @@ dependencies = [
 
 [[package]]
 name = "flanforge-logging"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
+ "flanforge-trace-context",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",
@@ -1838,14 +1904,18 @@ dependencies = [
 
 [[package]]
 name = "flanforge-manager"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
  "flanforge-orm",
  "flanforge-store",
  "flanforge-test-support",
+ "flanforge-trace-context",
  "flanforge-wire",
+ "opentelemetry",
  "serde",
  "serde_json",
  "tempfile",
@@ -1859,9 +1929,10 @@ dependencies = [
 
 [[package]]
 name = "flanforge-migrations"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
+ "flanforge-trace-context",
  "sea-orm",
  "tempfile",
  "thiserror 2.0.20",
@@ -1871,10 +1942,11 @@ dependencies = [
 
 [[package]]
 name = "flanforge-orm"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "flanforge-core",
+ "flanforge-identifiers",
  "flanforge-migrations",
  "flanforge-store",
  "flanforge-test-support",
@@ -1891,27 +1963,48 @@ dependencies = [
 
 [[package]]
 name = "flanforge-paths"
-version = "0.6.3"
+version = "0.19.0"
+
+[[package]]
+name = "flanforge-provisioning-routes"
+version = "0.19.0"
+dependencies = [
+ "axum",
+ "flanforge-extractors",
+ "flanforge-forgejo",
+ "flanforge-handlers",
+ "flanforge-manager",
+ "flanforge-webui-routes",
+ "flanforge-wire",
+ "serde",
+ "tracing",
+]
 
 [[package]]
 name = "flanforge-router"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "axum",
  "flanforge-auth",
  "flanforge-config",
+ "flanforge-config-model",
  "flanforge-core",
  "flanforge-extractors",
  "flanforge-handlers",
  "flanforge-manager",
  "flanforge-migrations",
  "flanforge-orm",
+ "flanforge-provisioning-routes",
  "flanforge-routes",
  "flanforge-store",
+ "flanforge-telemetry",
  "flanforge-test-support",
+ "flanforge-trace-context",
+ "flanforge-updater",
  "flanforge-webui-auth",
  "flanforge-webui-routes",
+ "flanforge-wire",
  "serde_json",
  "tempfile",
  "tokio",
@@ -1922,14 +2015,18 @@ dependencies = [
 
 [[package]]
 name = "flanforge-routes"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "axum",
  "flanforge-auth",
  "flanforge-core",
+ "flanforge-forgejo",
+ "flanforge-identifiers",
  "flanforge-manager",
  "flanforge-orm",
  "flanforge-test-support",
+ "flanforge-trace-context",
+ "flanforge-updater",
  "flanforge-webui-auth",
  "flanforge-wire",
  "serde",
@@ -1940,14 +2037,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "flanforge-rum-guard"
+version = "0.19.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha2",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
 name = "flanforge-runtime"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
+ "flanforge-config-model",
  "flanforge-core",
  "flanforge-forgejo",
+ "flanforge-identifiers",
  "flanforge-manager",
  "flanforge-test-support",
+ "flanforge-trace-context",
  "serde",
  "serde_json",
  "tempfile",
@@ -1960,20 +2070,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "flanforge-runtime-check"
+version = "0.19.0"
+dependencies = [
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
 name = "flanforge-runtime-libvirt"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "base64",
  "fatfs",
+ "flanforge-config-model",
  "flanforge-core",
  "flanforge-forgejo",
+ "flanforge-identifiers",
  "flanforge-libvirt-wire",
  "flanforge-manager",
+ "flanforge-orm",
  "flanforge-paths",
  "flanforge-runtime",
  "flanforge-store",
  "flanforge-test-support",
+ "flanforge-trace-context",
  "flanforge-utils",
  "flanforge-wire",
  "fs2",
@@ -1996,21 +2124,26 @@ dependencies = [
 
 [[package]]
 name = "flanforge-runtime-tart"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "axum",
+ "flanforge-config-model",
  "flanforge-core",
  "flanforge-forgejo",
+ "flanforge-identifiers",
  "flanforge-manager",
  "flanforge-orm",
  "flanforge-paths",
  "flanforge-runtime",
  "flanforge-store",
  "flanforge-test-support",
+ "flanforge-trace-context",
  "flanforge-wire",
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
+ "ssh-key",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -2022,19 +2155,19 @@ dependencies = [
 
 [[package]]
 name = "flanforge-service"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "flanforge-config",
- "flanforge-core",
+ "flanforge-config-model",
  "thiserror 2.0.20",
  "tokio",
 ]
 
 [[package]]
 name = "flanforge-service-files"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -2044,12 +2177,12 @@ dependencies = [
 
 [[package]]
 name = "flanforge-service-launchctl"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "flanforge-config",
- "flanforge-core",
+ "flanforge-config-model",
  "flanforge-paths",
  "flanforge-service",
  "flanforge-service-files",
@@ -2061,11 +2194,11 @@ dependencies = [
 
 [[package]]
 name = "flanforge-service-systemd"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "flanforge-core",
+ "flanforge-config-model",
  "flanforge-paths",
  "flanforge-service",
  "flanforge-service-files",
@@ -2077,10 +2210,11 @@ dependencies = [
 
 [[package]]
 name = "flanforge-store"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "flanforge-core",
+ "flanforge-identifiers",
  "fs2",
  "serde",
  "serde_json",
@@ -2091,52 +2225,137 @@ dependencies = [
 ]
 
 [[package]]
-name = "flanforge-test-support"
-version = "0.6.3"
+name = "flanforge-telemetry"
+version = "0.19.0"
 dependencies = [
+ "axum",
+ "flanforge-config-model",
+ "flanforge-test-support",
+ "flanforge-trace-context",
+ "http",
+ "http-body",
+ "libc",
+ "opentelemetry",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "prost",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "flanforge-template-check"
+version = "0.19.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "flanforge-test-support"
+version = "0.19.0"
+dependencies = [
+ "flanforge-config-model",
  "flanforge-core",
+ "flanforge-identifiers",
  "tracing",
  "tracing-subscriber",
  "url",
 ]
 
 [[package]]
-name = "flanforge-utils"
-version = "0.6.3"
-
-[[package]]
-name = "flanforge-webui"
-version = "0.6.3"
+name = "flanforge-trace-context"
+version = "0.19.0"
 dependencies = [
- "dioxus",
- "flanforge-webui-api-client",
- "flanforge-webui-components",
- "flanforge-wire",
- "serde",
- "serde_json",
- "wasm-bindgen",
+ "http",
+ "opentelemetry",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
-name = "flanforge-webui-api-client"
-version = "0.6.3"
+name = "flanforge-ui-fixtures"
+version = "0.19.0"
 dependencies = [
  "flanforge-wire",
- "js-sys",
  "serde",
  "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
+]
+
+[[package]]
+name = "flanforge-update"
+version = "0.19.0"
+dependencies = [
+ "base64",
+ "ring",
+ "sha2",
+ "thiserror 2.0.20",
+ "url",
+]
+
+[[package]]
+name = "flanforge-updater"
+version = "0.19.0"
+dependencies = [
+ "flanforge-config-model",
+ "flanforge-forgejo",
+ "flanforge-manager",
+ "flanforge-trace-context",
+ "flanforge-update",
+ "flanforge-wire",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "flanforge-utils"
+version = "0.19.0"
+
+[[package]]
+name = "flanforge-webui-app"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-logging",
+ "flanforge-webui-page-app",
+ "flanforge-webui-page-not-found",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-webui-view-allocation",
+ "flanforge-webui-view-allocations",
+ "flanforge-webui-view-config",
+ "flanforge-webui-view-events",
+ "flanforge-webui-view-home",
+ "flanforge-webui-view-hot",
+ "flanforge-webui-view-login",
+ "flanforge-webui-view-logs",
+ "flanforge-webui-view-users",
+ "flanforge-webui-view-warm",
 ]
 
 [[package]]
 name = "flanforge-webui-auth"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "argon2",
  "axum",
  "base64",
+ "flanforge-trace-context",
  "getrandom 0.3.4",
  "jsonwebtoken",
  "password-hash",
@@ -2151,18 +2370,89 @@ dependencies = [
 ]
 
 [[package]]
-name = "flanforge-webui-components"
-version = "0.6.3"
+name = "flanforge-webui-component-table"
+version = "0.19.0"
 dependencies = [
  "dioxus",
- "flanforge-webui-api-client",
+]
+
+[[package]]
+name = "flanforge-webui-component-warm-images"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-table",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "flanforge-webui-component-widgets"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-apiclient",
  "js-sys",
  "wasm-bindgen",
 ]
 
 [[package]]
+name = "flanforge-webui-logging"
+version = "0.19.0"
+dependencies = [
+ "flanforge-webui-rum",
+ "tracing",
+ "tracing-subscriber",
+ "tracing-wasm",
+]
+
+[[package]]
+name = "flanforge-webui-page-app"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+]
+
+[[package]]
+name = "flanforge-webui-page-not-found"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+]
+
+[[package]]
+name = "flanforge-webui-provider-api"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-apiclient",
+ "flanforge-webui-logging",
+ "flanforge-webui-rum",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "flanforge-webui-provider-session"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-rum",
+ "flanforge-wire",
+]
+
+[[package]]
 name = "flanforge-webui-routes"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "axum",
  "flanforge-core",
@@ -2170,20 +2460,146 @@ dependencies = [
  "flanforge-handlers",
  "flanforge-logging",
  "flanforge-store",
+ "flanforge-trace-context",
  "flanforge-webui-auth",
  "flanforge-wire",
  "futures-util",
  "include_dir",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-stream",
+ "tower",
  "tracing",
 ]
 
 [[package]]
+name = "flanforge-webui-rum"
+version = "0.19.0"
+dependencies = [
+ "flanforge-wire",
+ "js-sys",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "flanforge-webui-view-allocation"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-allocations"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-table",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-config"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-wire",
+ "serde_json",
+]
+
+[[package]]
+name = "flanforge-webui-view-events"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-table",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-home"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-warm-images",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-wire",
+ "serde_json",
+]
+
+[[package]]
+name = "flanforge-webui-view-hot"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-table",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-login"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-logs"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "serde_json",
+]
+
+[[package]]
+name = "flanforge-webui-view-users"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-table",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-webui-provider-session",
+ "flanforge-wire",
+]
+
+[[package]]
+name = "flanforge-webui-view-warm"
+version = "0.19.0"
+dependencies = [
+ "dioxus",
+ "flanforge-webui-component-warm-images",
+ "flanforge-webui-component-widgets",
+ "flanforge-webui-provider-api",
+ "flanforge-wire",
+]
+
+[[package]]
 name = "flanforge-wire"
-version = "0.6.3"
+version = "0.19.0"
 dependencies = [
  "flanforge-utils",
  "serde",
@@ -3326,6 +3742,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
+name = "opentelemetry"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
+dependencies = [
+ "futures-core",
+ "futures-sink",
+ "js-sys",
+ "pin-project-lite",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "opentelemetry-proto"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d576f5dddc3299341bcd85a04be17b2564844c0c9563214f02d85f2524d1afae"
+dependencies = [
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "prost",
+]
+
+[[package]]
+name = "opentelemetry_sdk"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "372a912db2974d1990207006fd0e3aa0ef3fd4ad3be43c65cfaadf2206866061"
+dependencies = [
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
+ "opentelemetry",
+ "percent-encoding",
+ "portable-atomic",
+ "rand 0.9.5",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "ordered-float"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3557,6 +4013,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
 name = "potential_utf"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3640,6 +4102,29 @@ dependencies = [
  "syn 2.0.119",
  "version_check",
  "yansi",
+]
+
+[[package]]
+name = "prost"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "528ac67416ff8646872a3c02cad9cc4ee5dc9f9540c9b10771855c95cb2e5ae1"
+dependencies = [
+ "bytes",
+ "prost-derive",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
+dependencies = [
+ "anyhow",
+ "itertools",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5062,6 +5547,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
+
+[[package]]
 name = "tracing-subscriber"
 version = "0.3.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5071,12 +5566,15 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
  "tracing-log",
+ "tracing-serde",
 ]
 
 [[package]]

@@ -1,0 +1,41 @@
+[package]
+name = "flanforge-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+flanforge-telemetry = { workspace = true }
+flanforge-trace-context = { workspace = true }
+axum = { workspace = true }
+flanforge-extractors = { workspace = true }
+flanforge-handlers = { workspace = true }
+flanforge-provisioning-routes = { workspace = true }
+flanforge-webui-routes = { workspace = true }
+flanforge-routes = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+flanforge-config = { workspace = true }
+flanforge-webui-auth = { workspace = true }
+flanforge-migrations = { workspace = true }
+flanforge-orm = { workspace = true }
+async-trait = { workspace = true }
+flanforge-auth = { workspace = true }
+flanforge-config-model = { workspace = true }
+flanforge-core = { workspace = true }
+flanforge-manager = { workspace = true }
+flanforge-store = { workspace = true }
+flanforge-test-support = { workspace = true }
+flanforge-updater = { workspace = true }
+flanforge-wire = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tower = { workspace = true }
+
+[lints]
+workspace = true

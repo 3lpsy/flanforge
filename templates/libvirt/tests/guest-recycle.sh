@@ -263,23 +263,26 @@ expect "a second pass" 0 '.clean == true'
 [ -f "${account_home}/.ssh/authorized_keys" ] || die "the daemon's SSH key was removed"
 [ -x "${runner_bin}" ] || die "the runner binary was removed"
 
+# Fixture survivors take a pid above the kernel's pid_max ceiling, so none can be one of this
+# test's own ancestors, which the gate rightly leaves alone.
+survivor_pid=4194304
+
 # 5. A process the job account still owns fails the machine, whatever it is
 # called. A name filter here would be defeated by a job that names its daemon
 # after the shell the reset itself runs in.
-for survivor in "4242 leftover-daemon" "4242 bash" "4242 zsh" "4242 sshd" \
-  "4242 login" "4242 pgrep"; do
-  FAKE_SURVIVORS="${survivor}"
+for name in leftover-daemon bash zsh sshd login pgrep; do
+  FAKE_SURVIVORS="${survivor_pid} ${name}"
   run_helper --simulator-reset apps
-  expect "a surviving ${survivor#* }" 11 '.clean == false and .gate == "processes"'
+  expect "a surviving ${name}" 11 '.clean == false and .gate == "processes"'
 done
 
 # 6. A survivor is signalled by pid. `pkill -u` would match the reset's own
 # shell and session, so the gate must never name the account to a killer.
 : > "${command_log}"
-FAKE_SURVIVORS="4242 leftover-daemon"
+FAKE_SURVIVORS="${survivor_pid} leftover-daemon"
 run_helper --simulator-reset apps
 expect "a survivor is killed" 11 '.gate == "processes"'
-grep -q "^kill -KILL 4242" "${command_log}" || die "the survivor was not killed by pid"
+grep -q "^kill -KILL ${survivor_pid}" "${command_log}" || die "the survivor was not killed by pid"
 if grep -q "^pkill " "${command_log}"; then
   die "the gate signalled every process the job account owns, its own included"
 fi
@@ -348,7 +351,7 @@ expect "a privileged job account" 11 '.gate == "account" and
 printf 'runner:%s\n' "${account_uid}" > "${job_account_file}"
 
 # 14. A hostile detail still yields one bounded, printable JSON line.
-FAKE_SURVIVORS="$(printf '9 a%.0s' {1..10000})"
+FAKE_SURVIVORS="$(for _ in {1..10000}; do printf '%s a' "${survivor_pid}"; done)"
 run_helper --simulator-reset apps
 expect "a hostile process listing" 11 '.gate == "processes"'
 [ "$(printf '%s' "${helper_output}" | wc -l)" -eq 0 ] \

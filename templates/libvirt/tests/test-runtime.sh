@@ -77,7 +77,15 @@ write_fake_virsh() {
     '  volume-unknown:vol-info) echo "error: permission denied" >&2; exit 1 ;;' \
     '  volume-unknown:uri) exit 0 ;;' \
     '  keep:domuuid) printf "%s\n" "${4}"; exit 0 ;;' \
-    '  agent:qemu-agent-command) printf "%s\n" "${FAKE_AGENT_REPLY:-}"; exit "${FAKE_AGENT_EXIT:-0}" ;;' \
+    '  agent:qemu-agent-command)' \
+    '    if [ "${FAKE_AGENT_SPLIT_REPLY:-false}" = true ]; then' \
+    '      printf "%s" "${FAKE_AGENT_REPLY:0:65536}"' \
+    '      sleep 0.1' \
+    '      printf "%s\n" "${FAKE_AGENT_REPLY:65536}"' \
+    '    else' \
+    '      printf "%s\n" "${FAKE_AGENT_REPLY:-}"' \
+    '    fi' \
+    '    exit "${FAKE_AGENT_EXIT:-0}" ;;' \
     'esac' \
     'exit 0' > "${fake_bin}/virsh"
   chmod 0700 "${fake_bin}/virsh"
@@ -370,7 +378,9 @@ agent_reply '{"error":{"class":"CommandNotFound","desc":"blocked"}}'
 wait_for_guest_agent && die "an in-band error was reported as ready"
 
 agent_reply "$(printf '{"return":{"pad":"%s"}}' "$(head -c 70000 /dev/zero | tr '\0' a)")"
+export FAKE_AGENT_SPLIT_REPLY=true
 agent_oversized="$(run_test_agent_command '{"execute":"guest-ping"}')"
+unset FAKE_AGENT_SPLIT_REPLY
 [ "${#agent_oversized}" -le 65536 ] || die "an oversized agent reply was not capped"
 [ "${#agent_oversized}" -gt 1024 ] || die "the oversized fixture never reached the helper"
 

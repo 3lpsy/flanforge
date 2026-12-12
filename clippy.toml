@@ -1,0 +1,2 @@
+# A private module may share its parent's name, so `mod.rs` can stay re-export only.
+allow-private-module-inception = true

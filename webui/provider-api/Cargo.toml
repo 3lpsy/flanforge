@@ -1,0 +1,29 @@
+# wasm32 only (hence not in default-members). Provides the typed API client
+# over browser fetch, plus SSE and timeout helpers for the web UI.
+[package]
+name = "flanforge-webui-provider-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+flanforge-apiclient = { workspace = true }
+flanforge-webui-logging = { workspace = true }
+flanforge-webui-rum = { workspace = true }
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+
+[dependencies.web-sys]
+workspace = true
+features = [
+  "Event",
+  "EventSource",
+  "MessageEvent",
+  "Window",
+]
+
+[lints]
+workspace = true

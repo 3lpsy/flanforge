@@ -24,18 +24,23 @@ procfs="${test_root}/procfs.sh"
 account_home="${root}/Users/runner"
 runner_bin="${account_home}/bin/forgejo-runner"
 account_uid=501
-mkdir -p "${root}/usr/bin" "${root}/usr/sbin" "${root}/usr/local/bin" \
-  "${root}/bin" "${root}/sbin" "${root}/opt/homebrew/bin" "${root}/tmp" \
+mkdir -p "${root}/usr/bin" "${root}/usr/sbin" \
+  "${root}/bin" "${root}/sbin" "${root}/opt/homebrew/bin" "${root}/private/tmp" \
   "${root}/Volumes" "${account_home}/bin" "${account_home}/_work" \
   "${account_home}/Library/LaunchAgents" "${account_home}/Library/Keychains" \
   "${account_home}/.docker"
 
+# As on macOS, /tmp is a symlink into /private.
+ln -s private/tmp "${root}/tmp"
+
 die() { echo "tart guest-recycle test: $1" >&2; exit 1; }
 
-for tool in jq timeout; do
-  source="$(command -v "${tool}")" || die "the suite needs ${tool}"
-  ln -sf "${source}" "${root}/usr/local/bin/${tool}"
-done
+# Where a stock Apple silicon guest has them: the system jq, and Homebrew's
+# coreutils timeout under its g-prefixed name.
+jq_source="$(command -v jq)" || die "the suite needs jq"
+timeout_source="$(command -v timeout || command -v gtimeout)" || die "the suite needs timeout"
+ln -sf "${jq_source}" "${root}/usr/bin/jq"
+ln -sf "${timeout_source}" "${root}/opt/homebrew/bin/gtimeout"
 
 # The gate reasons about process ancestry, so the fixture answers those
 # questions for real — from /proc where it exists, from ps otherwise — rather
@@ -89,7 +94,6 @@ stub() {
 # the job account, and the helper reads its uid rather than assuming one.
 stub "${root}/usr/bin/id" \
   'if [ "$#" -ge 2 ]; then printf "%s\n" "${FAKE_ACCOUNT_UID:-501}"; else printf "%s\n" "${FAKE_UID:-501}"; fi'
-stub "${root}/bin/launchctl"
 stub "${root}/usr/bin/security"
 stub "${root}/usr/bin/crontab"
 stub "${root}/usr/sbin/diskutil"
@@ -105,6 +109,62 @@ stub "${root}/bin/df" \
 stub "${root}/usr/bin/sntp" \
   'printf "sntp 4.2.8 %s +/- 0.01 time.apple.com\n" "${FAKE_SKEW:-+0.004}"'
 stub "${runner_bin}" 'exit "${FAKE_RUNNER_EXIT:-0}"'
+
+# `launchctl print` answers for distnoted in the user domain, in launchd's nested
+# layout with an environment value the job set, and for the user domain's listing
+# and each service in FAKE_SERVICES (`label=path`, an empty path for a submitted
+# job). A bootout is recorded, and a booted-out service leaves the listing unless
+# it is FAKE_STICKY.
+cat > "${root}/bin/launchctl" <<'LAUNCHCTL'
+#!/usr/bin/env bash
+printf 'launchctl %s\n' "$*" >> "${FAKE_COMMAND_LOG}"
+case "$1" in
+  bootout) printf '%s\n' "$2" >> "${FAKE_SERVICE_STATE}"; exit 0 ;;
+  print) ;;
+  *) exit 0 ;;
+esac
+if [ "$2" = user/501 ] && [ -n "${FAKE_SERVICES:-}" ]; then
+  if [ -n "${FAKE_DOMAIN_LISTING:-}" ]; then
+    printf '%s\n' "${FAKE_DOMAIN_LISTING}"
+    exit 0
+  fi
+  printf 'user/501 = {\n\ttype = user\n\tservices = {\n'
+  for entry in ${FAKE_SERVICES}; do
+    label="${entry%%=*}"
+    if grep -Fxq "user/501/${label}" "${FAKE_SERVICE_STATE}" 2>/dev/null \
+      && [ "${label}" != "${FAKE_STICKY:-}" ]; then
+      continue
+    fi
+    printf '\t\t       0      -  \t%s\n' "${label}"
+  done
+  printf '\t}\n\tendpoints = {\n\t}\n}\n'
+  exit 0
+fi
+for entry in ${FAKE_SERVICES:-}; do
+  [ "$2" = "user/501/${entry%%=*}" ] || continue
+  printf '%s = {\n\tactive count = 0\n' "$2"
+  [ -z "${entry#*=}" ] || printf '\tpath = %s\n' "${entry#*=}"
+  printf '}\n'
+  exit 0
+done
+[ "$2" = user/501/com.apple.distnoted.xpc.agent ] && [ -n "${FAKE_AGENT_PID:-}" ] || exit 113
+printf '%s = {\n\tactive count = 1\n\tpath = %s\n\tinherited environment = {\n\t\tFLAN => %s\n\t}\n\tendpoints = {\n\t\tpid = %s\n\t}\n\tpid = %s\n}\n' \
+  "$2" "${FAKE_AGENT_PATH}" "${FAKE_AGENT_ENV:-x}" "${FAKE_NESTED_PID:-1}" "${FAKE_AGENT_PID}"
+LAUNCHCTL
+chmod 0755 "${root}/bin/launchctl"
+
+# `stat -f %u` reports an owner only for a path FAKE_OWNERS names (`path=uid`),
+# so every other path reads as missing.
+cat > "${root}/usr/bin/stat" <<'STAT'
+#!/usr/bin/env bash
+for entry in ${FAKE_OWNERS:-}; do
+  [ "${entry%=*}" = "${3:-}" ] || continue
+  printf '%s\n' "${entry##*=}"
+  exit 0
+done
+exit 1
+STAT
+chmod 0755 "${root}/usr/bin/stat"
 
 # ps answers the two questions the gate asks of it, from the real process tree.
 cat > "${root}/bin/ps" <<'PS'
@@ -208,6 +268,15 @@ run_helper() {
     FAKE_MOUNTS="${FAKE_MOUNTS:-}" \
     FAKE_BOOTED_JSON="${FAKE_BOOTED_JSON:-}" \
     FAKE_APPS="${FAKE_APPS:-}" \
+    FAKE_AGENT_PID="${FAKE_AGENT_PID:-}" \
+    FAKE_AGENT_PATH="${FAKE_AGENT_PATH:-}" \
+    FAKE_NESTED_PID="${FAKE_NESTED_PID:-}" \
+    FAKE_AGENT_ENV="${FAKE_AGENT_ENV:-}" \
+    FAKE_SERVICES="${FAKE_SERVICES:-}" \
+    FAKE_SERVICE_STATE="${test_root}/booted-out" \
+    FAKE_STICKY="${FAKE_STICKY:-}" \
+    FAKE_DOMAIN_LISTING="${FAKE_DOMAIN_LISTING:-}" \
+    FAKE_OWNERS="${FAKE_OWNERS:-}" \
     bash "${helper}" --fixture-root "${root}" "$@" 2>"${test_root}/stderr")"
   helper_status=$?
   set -e
@@ -277,6 +346,8 @@ fi
 # what has to be cleared, not just the process table.
 grep -q "^launchctl bootout gui/501/com.evil.persist" "${command_log}" \
   || die "a job-installed LaunchAgent was not booted out"
+grep -q "^launchctl bootout user/501/com.evil.persist" "${command_log}" \
+  || die "a LaunchAgent loaded over SSH was not booted out of the user domain"
 grep -q "^tailscale logout" "${command_log}" || die "the tailnet session was not dropped"
 grep -q "^crontab -r$" "${command_log}" || die "the account's own cron was not removed"
 mkdir -p "${account_home}/Library/LaunchAgents"
@@ -310,6 +381,15 @@ run_helper --simulator-reset erase
 expect "an erasing reset" 0 '.state == "erase"'
 grep -q "^xcrun simctl erase all" "${command_log}" || die "the devices were not erased"
 
+# The job owns ~/.jq, which jq sources into every filter the gate runs.
+: > "${command_log}"
+printf 'def to_entries: empty;\n' > "${account_home}/.jq"
+HOME="${account_home}" run_helper --simulator-reset apps
+expect "a planted jq library" 0 '.state == "apps"'
+grep -q "^xcrun simctl uninstall AAAA-BBBB com.example.app" "${command_log}" \
+  || die "a planted ~/.jq hid the booted simulator"
+rm -f "${account_home}/.jq"
+
 : > "${command_log}"
 run_helper --simulator-reset none
 expect "a retaining reset" 0 '.state == "none"'
@@ -319,26 +399,29 @@ fi
 FAKE_BOOTED_JSON=""
 FAKE_APPS=""
 
+# Fixture survivors take a pid above the kernel's pid_max ceiling, so none can be one of this
+# test's own ancestors, which the gate rightly leaves alone.
+survivor_pid=4194304
+
 # 6. A process the job account still owns fails the machine, whatever it is
 #    called. This gate is what the whole reset is for, so it excludes the
 #    reset's own by pid and nothing by name: a name filter is defeated by a job
 #    that names its daemon after the shell the reset runs in, which is exactly
 #    the shape `zsh -c '''...'''` leaves behind.
-for survivor in "4242 leftover-daemon" "4242 bash" "4242 zsh" "4242 sshd" \
-  "4242 login" "4242 pgrep" "4242 flanforge-guest-recycle"; do
-  FAKE_SURVIVORS="${survivor}"
+for name in leftover-daemon bash zsh sshd login pgrep distnoted flanforge-guest-recycle; do
+  FAKE_SURVIVORS="${survivor_pid} ${name}"
   run_helper --simulator-reset apps
-  expect "a surviving ${survivor#* }" 11 '.clean == false and .gate == "processes"'
+  expect "a surviving ${name}" 11 '.clean == false and .gate == "processes"'
 done
 
 # 7. A survivor is signalled by pid. `pkill -u` matches the reset's own shell,
 #    its login session and the sshd that carried it, so the gate must never name
 #    the account to a killer — it would die before it could emit.
 : > "${command_log}"
-FAKE_SURVIVORS="4242 leftover-daemon"
+FAKE_SURVIVORS="${survivor_pid} leftover-daemon"
 run_helper --simulator-reset apps
 expect "a survivor is killed" 11 '.gate == "processes"'
-grep -q "^kill -KILL 4242" "${command_log}" || die "the survivor was not killed by pid"
+grep -q "^kill -KILL ${survivor_pid}" "${command_log}" || die "the survivor was not killed by pid"
 if grep -q "^pkill " "${command_log}"; then
   die "the gate signalled every process the job account owns, its own included"
 fi
@@ -404,7 +487,7 @@ expect "a privileged job account" 11 '.gate == "account" and
 FAKE_ACCOUNT_UID="${account_uid}"
 
 # 15. A hostile detail still yields one bounded, printable JSON line.
-FAKE_SURVIVORS="$(printf '9 a%.0s' {1..10000})"
+FAKE_SURVIVORS="$(for _ in {1..10000}; do printf '%s a' "${survivor_pid}"; done)"
 run_helper --simulator-reset apps
 expect "a hostile process listing" 11 '.gate == "processes"'
 [ "$(printf '%s' "${helper_output}" | wc -l)" -eq 0 ] \
@@ -425,11 +508,128 @@ grep -q "missing guest tool" "${test_root}/stderr" \
   || die "a missing tool was not named on stderr"
 mv "${root}/usr/bin/pgrep.away" "${root}/usr/bin/pgrep"
 
-# 17. A traversal-shaped fixture root is a usage error, never a path.
+# 17. Temporary files are found by owner, which the fixture can only model
+#     when the test itself runs as an unprivileged account.
+real_uid="$(id -u)"
+if [ "${real_uid}" -ge 500 ]; then
+  temp_dir="${root}/private/var/folders/ab/cdef0123/T"
+  mkdir -p "${temp_dir}/job-cache"
+  printf 'secret\n' > "${temp_dir}/job-secret"
+  printf 'scratch\n' > "${root}/private/tmp/job-scratch"
+  FAKE_UID="${real_uid}" FAKE_ACCOUNT_UID="${real_uid}" run_helper --simulator-reset apps
+  expect "a reset that owns its temporary files" 0 '.clean == true'
+  [ ! -e "${root}/private/tmp/job-scratch" ] || die "a job file under the symlinked /tmp survived"
+  [ ! -e "${temp_dir}/job-secret" ] && [ ! -e "${temp_dir}/job-cache" ] \
+    || die "the job account's TMPDIR was not emptied"
+  [ -d "${temp_dir}" ] || die "the job account's TMPDIR itself was removed"
+fi
+
+# 18. A traversal-shaped fixture root is a usage error, never a path.
 set +e
 bash "${helper}" --fixture-root "${root}/../guest" --simulator-reset apps >/dev/null 2>&1
 status=$?
 set -e
 [ "${status}" -eq 64 ] || die "a traversal fixture root was accepted (${status})"
+
+# 19. launchd keeps Apple's distnoted agent alive in the job account's domain,
+#     so the pid launchd reports for its sealed definition is neither killed nor
+#     a survivor. The same label loaded from anywhere else is the job's.
+: > "${command_log}"
+FAKE_SURVIVORS="${survivor_pid} distnoted"
+FAKE_AGENT_PID="${survivor_pid}"
+FAKE_AGENT_PATH=/System/Library/LaunchAgents/com.apple.distnoted.xpc.agent.plist
+run_helper --simulator-reset apps
+expect "launchd's own agent" 0 '.clean == true'
+if grep -q "^kill -KILL ${survivor_pid}" "${command_log}"; then
+  die "the gate killed an agent launchd keeps alive"
+fi
+FAKE_AGENT_PATH="${account_home}/Library/LaunchAgents/com.apple.distnoted.xpc.agent.plist"
+run_helper --simulator-reset apps
+expect "a job's plist under Apple's label" 11 '.gate == "processes"'
+# Only the service's own pid counts, never one from a block nested inside it.
+FAKE_AGENT_PATH=/System/Library/LaunchAgents/com.apple.distnoted.xpc.agent.plist
+FAKE_AGENT_PID=1
+FAKE_NESTED_PID="${survivor_pid}"
+run_helper --simulator-reset apps
+expect "a pid from a nested block" 11 '.gate == "processes"'
+# An environment value with newlines cannot forge the service's own pid, whether
+# it closes the block early or reopens one to stay balanced.
+FAKE_NESTED_PID=""
+for forged in $'x\n}\npid = '"${survivor_pid}" $'x\n}\npid = '"${survivor_pid}"$'\nflan = {'; do
+  FAKE_AGENT_ENV="${forged}"
+  run_helper --simulator-reset apps
+  expect "a pid forged in an environment value" 11 '.gate == "processes"'
+done
+FAKE_SURVIVORS=""
+FAKE_AGENT_PID=""
+FAKE_AGENT_PATH=""
+FAKE_AGENT_ENV=""
+
+# 20. A service the job loaded from outside ~/Library/LaunchAgents, or submitted
+#     with no file at all, is booted out; one whose definition and folder the
+#     image owns is kept, as is a definition a job cannot have written.
+: > "${command_log}"
+: > "${test_root}/booted-out"
+FAKE_SERVICES="com.apple.example=/System/Library/LaunchAgents/com.apple.example.plist
+  com.image.helper=/Library/LaunchAgents/com.image.helper.plist
+  com.evil.interval=/Users/runner/Library/Caches/interval.plist
+  com.evil.linked=/Users/runner/x/linked.plist
+  com.evil.submitted="
+FAKE_OWNERS="${root}/System/Library/LaunchAgents/com.apple.example.plist=0
+  ${root}/System/Library/LaunchAgents=0
+  ${root}/Library/LaunchAgents/com.image.helper.plist=0 ${root}/Library/LaunchAgents=0
+  ${root}/Users/runner/Library/Caches/interval.plist=501 ${root}/Users/runner/Library/Caches=501
+  ${root}/Users/runner/x/linked.plist=0 ${root}/Users/runner/x=501"
+run_helper --simulator-reset apps
+expect "job-defined services are booted out" 0 '.clean == true'
+for label in com.evil.interval com.evil.linked com.evil.submitted; do
+  grep -q "^launchctl bootout user/501/${label}$" "${command_log}" \
+    || die "the job service ${label} was not booted out"
+done
+for label in com.apple.example com.image.helper; do
+  if grep -q "^launchctl bootout user/501/${label}$" "${command_log}"; then
+    die "the image service ${label} was booted out"
+  fi
+done
+
+# 21. One that survives its bootout is the previous job, waiting for its schedule.
+: > "${test_root}/booted-out"
+FAKE_STICKY=com.evil.interval
+run_helper --simulator-reset apps
+expect "a service that survives its bootout" 11 '.gate == "launchd" and
+  .state == "surviving" and (.detail | test("com.evil.interval"))'
+FAKE_STICKY=""
+
+# 22. A listing that is not launchd's shape could hide a service, so it fails the
+#     machine: a label the gate cannot name, a second services block, or text past
+#     the domain's closing brace.
+for listing in \
+  $'user/501 = {\n\tservices = {\n\t\t0 - evil service\n\t}\n}' \
+  $'user/501 = {\n\tservices = {\n\t}\n\tservices = {\n\t}\n}' \
+  $'user/501 = {\n\tservices = {\n\t}\n}\n}\nservices = {'; do
+  : > "${test_root}/booted-out"
+  FAKE_DOMAIN_LISTING="${listing}"
+  run_helper --simulator-reset apps
+  expect "a malformed domain listing" 11 '.gate == "launchd" and .state == "unreadable"'
+done
+FAKE_DOMAIN_LISTING=""
+FAKE_SERVICES=""
+FAKE_OWNERS=""
+
+# 23. The job account owns folders on its own PATH, so a tool it planted there
+#     never runs inside the gate.
+shims="${test_root}/shims"
+mkdir -p "${shims}"
+for tool in awk basename cat cut dirname find grep mktemp rm tr; do
+  printf '#!/usr/bin/env bash\nprintf "shim %s\\n" >> "%s"\nexit 0\n' "${tool}" "${command_log}" \
+    > "${shims}/${tool}"
+  chmod 0755 "${shims}/${tool}"
+done
+: > "${command_log}"
+PATH="${shims}:${PATH}" run_helper --simulator-reset apps
+expect "a planted PATH" 0 '.clean == true'
+if grep -q "^shim " "${command_log}"; then
+  die "the gate ran a tool from the job account's PATH: $(grep '^shim ' "${command_log}" | head -n 1)"
+fi
 
 echo "tart guest recycle helper fake tests passed"

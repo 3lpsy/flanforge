@@ -1,0 +1,13 @@
+# wasm32 only (hence not in default-members). The table kit every list screen shares.
+[package]
+name = "flanforge-webui-component-table"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+
+[lints]
+workspace = true

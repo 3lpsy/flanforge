@@ -1,0 +1,832 @@
+# Declarative `forge-ci uishot` manifest covering flanforge web UI routes, overlays, forms, and states.
+schema = 1
+mode = "http-mock"
+dist = "dist-preview"
+base_path = "/ui"
+fixtures_cmd = ["cargo", "run", "--locked", "--quiet", "-p", "flanforge-ui-fixtures", "--"]
+viewports = ["desktop", "mobile"]
+
+# --- Shell, Authentication & Fallback ---
+
+[[shots]]
+name = "shell-bootstrap-error"
+route = "/"
+scenario = "bootstrap-error"
+wait_for = ".card.error-banner.banner-row"
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "login-signed-out"
+route = "/login"
+scenario = "signed-out"
+wait_for = "form.form-card input[autocomplete='username']"
+clip = "viewport"
+
+[[shots]]
+name = "login-needs-bootstrap"
+route = "/login"
+scenario = "needs-bootstrap"
+wait_for = "form.form-card .notice"
+viewports = ["desktop"]
+clip = "viewport"
+
+[[shots]]
+name = "login-oidc-only"
+route = "/login"
+scenario = "oidc-only"
+wait_for = "form.form-card a.btn"
+viewports = ["desktop"]
+clip = "viewport"
+
+[[shots]]
+name = "login-no-methods"
+route = "/login"
+scenario = "no-auth"
+wait_for = "form.form-card p.muted"
+viewports = ["desktop"]
+clip = "viewport"
+
+[[shots]]
+name = "login-error"
+route = "/login"
+scenario = "signed-out"
+wait_for = "form.form-card input[autocomplete='username']"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+actions = [
+  { fill = { selector = "form.form-card input[autocomplete='username']", value = "operator" } },
+  { fill = { selector = "form.form-card input[autocomplete='current-password']", value = "wrong-password" } },
+  { click = "form.form-card button[type='submit']" },
+  { wait_for = "form.form-card .error-banner" },
+]
+
+[[shots]]
+name = "private-redirect-login"
+route = "/"
+scenario = "signed-out"
+wait_for = "form.form-card input[autocomplete='username']"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "not-found"
+route = "/does-not-exist/page"
+scenario = "default"
+wait_for = "div.card h1"
+clip = "viewport"
+
+# --- Dashboard (/) ---
+
+[[shots]]
+name = "home-default"
+route = "/"
+scenario = "default"
+wait_for = ".grid-2 .card"
+
+[[shots]]
+name = "home-degraded"
+route = "/"
+scenario = "degraded"
+wait_for = ".card.warn-banner"
+
+[[shots]]
+name = "home-unavailable"
+route = "/"
+scenario = "unavailable"
+wait_for = ".grid-2 .card .badge.bad"
+viewports = ["desktop"]
+
+[[shots]]
+name = "home-public-readonly"
+route = "/"
+scenario = "public-readonly"
+wait_for = ".warm-images .muted.small"
+
+[[shots]]
+name = "home-empty"
+route = "/"
+scenario = "empty"
+wait_for = ".warm-images tbody td.center"
+viewports = ["desktop"]
+
+[[shots]]
+name = "home-error"
+route = "/"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+# --- Allocations (/allocations, /allocations/:id) ---
+
+[[shots]]
+name = "allocations-default"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table tbody tr"
+
+[[shots]]
+name = "allocations-bulk-selected"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table tbody tr input[type='checkbox']"
+viewports = ["desktop"]
+actions = [
+  { click = ".table tbody tr input[type='checkbox']" },
+  { wait_for = ".selection-bar button.btn-danger" },
+]
+
+[[shots]]
+name = "allocations-bulk-select"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table tbody tr input[type='checkbox']"
+viewports = ["desktop"]
+actions = [
+  { click = ".table tbody tr input[type='checkbox']" },
+  { wait_for = ".selection-bar button.btn-danger" },
+  { click = ".selection-bar button.btn-danger" },
+  { wait_for = ".selection-bar button:nth-of-type(3)" },
+]
+
+[[shots]]
+name = "allocations-bulk-cancel-ok"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table tbody tr:nth-of-type(2) input[type='checkbox']"
+viewports = ["desktop"]
+actions = [
+  { click = ".table tbody tr:nth-of-type(2) input[type='checkbox']" },
+  { wait_for = ".selection-bar button.btn-danger" },
+  { click = ".selection-bar button.btn-danger" },
+  { wait_for = ".selection-bar button:nth-of-type(3)" },
+  { click = ".selection-bar button.btn-danger" },
+  { wait_for = ".ok-banner" },
+]
+
+[[shots]]
+name = "allocations-bulk-cancel-error"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table thead input[type='checkbox']"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { click = ".table thead input[type='checkbox']" },
+  { wait_for = ".selection-bar button.btn-danger" },
+  { click = ".selection-bar button.btn-danger" },
+  { wait_for = ".selection-bar button:nth-of-type(3)" },
+  { click = ".selection-bar button.btn-danger" },
+  { wait_for = ".error-banner" },
+]
+
+[[shots]]
+name = "allocations-no-match"
+route = "/allocations"
+scenario = "default"
+wait_for = ".table tbody tr"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = "input[placeholder='Search allocations…']", value = "zz-no-match" } },
+  { fill = { selector = "input[placeholder='Search history…']", value = "zz-no-match" } },
+  { wait_for = ".table tbody td.center" },
+]
+
+[[shots]]
+name = "allocations-public-readonly"
+route = "/allocations"
+scenario = "public-readonly"
+wait_for = ".table tbody tr"
+viewports = ["desktop"]
+
+[[shots]]
+name = "allocations-empty"
+route = "/allocations"
+scenario = "empty"
+wait_for = ".table tbody td.center"
+viewports = ["desktop"]
+
+[[shots]]
+name = "allocations-error"
+route = "/allocations"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+allow_errors = true
+
+[[shots]]
+name = "allocation-detail-live"
+route = "/allocations/alloc-01j9k2m3n4p5q6r7"
+scenario = "default"
+wait_for = ".card button.btn-danger"
+
+[[shots]]
+name = "allocation-detail-public-readonly"
+route = "/allocations/alloc-01j9k2m3n4p5q6r7"
+scenario = "public-readonly"
+wait_for = ".card table.kv"
+viewports = ["desktop"]
+
+[[shots]]
+name = "allocation-detail-completed"
+route = "/allocations/alloc-01j9k2m3n4p5q6r0"
+scenario = "default"
+wait_for = ".card .badge.done"
+viewports = ["desktop"]
+
+[[shots]]
+name = "allocation-detail-failed"
+route = "/allocations/alloc-01j9k2m3n4p5q6q9"
+scenario = "default"
+wait_for = ".card .error-text"
+
+[[shots]]
+name = "allocation-detail-not-found"
+route = "/allocations/alloc-01j9k2m3n4p5q6r7"
+scenario = "empty"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+# --- Hot Pool (/hot) ---
+
+[[shots]]
+name = "hot-default"
+route = "/hot"
+scenario = "default"
+wait_for = ".table tbody tr .badge.bad"
+
+[[shots]]
+name = "hot-drained"
+route = "/hot"
+scenario = "default"
+wait_for = ".table tbody tr:nth-of-type(2) .row-actions button:not(.btn-danger)"
+viewports = ["desktop"]
+actions = [
+  { click = ".table tbody tr:nth-of-type(2) .row-actions button:not(.btn-danger)" },
+  { wait_for = ".table tbody tr:nth-of-type(2) .badge:not(.ok):not(.bad)" },
+]
+
+[[shots]]
+name = "hot-no-match"
+route = "/hot"
+scenario = "default"
+wait_for = ".table tbody tr"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = "input[placeholder='Search hot guests…']", value = "zz-no-match" } },
+  { wait_for = ".table tbody td.center" },
+]
+
+[[shots]]
+name = "hot-public-readonly"
+route = "/hot"
+scenario = "public-readonly"
+wait_for = ".table tbody tr"
+viewports = ["desktop"]
+
+[[shots]]
+name = "hot-empty"
+route = "/hot"
+scenario = "empty"
+wait_for = ".table tbody td.center"
+viewports = ["desktop"]
+
+[[shots]]
+name = "hot-error"
+route = "/hot"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+# --- Warm Images (/warm) ---
+
+[[shots]]
+name = "warm-default"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-images tbody tr"
+
+[[shots]]
+name = "warm-reap-menu"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-menu-trigger"
+viewports = ["desktop"]
+clip = "viewport"
+actions = [
+  { click = ".warm-menu-trigger" },
+  { wait_for = "#warm-actions-0:popover-open" },
+]
+
+[[shots]]
+name = "warm-reap-outcome"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-menu-trigger"
+viewports = ["desktop"]
+actions = [
+  { click = ".warm-menu-trigger" },
+  { wait_for = "#warm-actions-0:popover-open" },
+  { click = "#warm-actions-0 button[role='menuitem']" },
+  { wait_for = ".card[role='status']" },
+]
+
+[[shots]]
+name = "warm-reap-ok"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-menu-trigger"
+viewports = ["desktop"]
+actions = [
+  { click = ".warm-menu-trigger" },
+  { wait_for = "#warm-actions-0:popover-open" },
+  { click = "#warm-actions-0 button[role='menuitem']:nth-of-type(2)" },
+  { wait_for = ".card.ok-banner[role='status']" },
+]
+
+[[shots]]
+name = "warm-reap-none"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-images tbody tr:nth-of-type(2) .warm-menu-trigger"
+viewports = ["desktop"]
+actions = [
+  { click = ".warm-images tbody tr:nth-of-type(2) .warm-menu-trigger" },
+  { wait_for = "#warm-actions-1:popover-open" },
+  { click = "#warm-actions-1 button[role='menuitem']:nth-of-type(1)" },
+  { wait_for = ".card.warn-banner[role='status']" },
+]
+
+[[shots]]
+name = "warm-reap-error"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-images tbody tr:nth-of-type(2) .warm-menu-trigger"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { click = ".warm-images tbody tr:nth-of-type(2) .warm-menu-trigger" },
+  { wait_for = "#warm-actions-1:popover-open" },
+  { click = "#warm-actions-1 button[role='menuitem']:nth-of-type(2)" },
+  { wait_for = ".card.error-banner" },
+]
+
+[[shots]]
+name = "warm-public-readonly"
+route = "/warm"
+scenario = "public-readonly"
+wait_for = ".warm-images .muted.small"
+viewports = ["desktop"]
+
+[[shots]]
+name = "warm-no-match"
+route = "/warm"
+scenario = "default"
+wait_for = ".warm-images tbody tr"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = "input[placeholder='Search warm images…']", value = "zz-no-match" } },
+  { wait_for = ".warm-images tbody td.center" },
+]
+
+[[shots]]
+name = "warm-empty"
+route = "/warm"
+scenario = "empty"
+wait_for = ".warm-images tbody td.center"
+viewports = ["desktop"]
+
+[[shots]]
+name = "warm-error"
+route = "/warm"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+# --- Events (/events) & Logs (/logs) ---
+
+[[shots]]
+name = "events-default"
+route = "/events"
+scenario = "default"
+wait_for = ".table tbody tr td.mono"
+
+[[shots]]
+name = "events-no-match"
+route = "/events"
+scenario = "default"
+wait_for = ".table tbody tr td.mono"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = "input[placeholder='Search loaded events…']", value = "zz-no-match" } },
+  { wait_for = ".table tbody td.center" },
+]
+
+[[shots]]
+name = "events-empty"
+route = "/events"
+scenario = "empty"
+wait_for = ".table tbody td.center"
+viewports = ["desktop"]
+
+[[shots]]
+name = "events-error"
+route = "/events"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+allow_errors = true
+
+[[shots]]
+name = "logs-live"
+route = "/logs"
+scenario = "default"
+wait_for = ".log-view .log-line"
+
+[[shots]]
+name = "logs-gaps"
+route = "/logs"
+scenario = "degraded"
+wait_for = ".toolbar .badge:not(.ok):not(.bad)"
+viewports = ["desktop"]
+actions = [
+  { wait_for = ".log-view .log-line" },
+]
+
+[[shots]]
+name = "logs-disconnected"
+route = "/logs"
+scenario = "error"
+wait_for = ".toolbar .badge.bad"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "logs-public-readonly"
+route = "/logs"
+scenario = "public-readonly"
+wait_for = ".card.notice"
+viewports = ["desktop"]
+clip = "viewport"
+
+# --- Configuration (/config, /config/:section/edit, /config/profile/*) ---
+
+[[shots]]
+name = "config-default"
+route = "/config"
+scenario = "default"
+wait_for = ".card .badge.managed-badge"
+
+[[shots]]
+name = "config-profile-delete-armed"
+route = "/config"
+scenario = "default"
+wait_for = ".card .head-actions button.btn-danger"
+viewports = ["desktop"]
+actions = [
+  { click = ".card .head-actions button.btn-danger" },
+  { wait_for = ".card .head-actions .warn.small" },
+]
+
+[[shots]]
+name = "config-profile-delete-armed-cold"
+route = "/config"
+scenario = "default"
+wait_for = ".head-actions:has(a[href$='/config/profile/linux-cold/edit']) button.btn-danger"
+viewports = ["desktop"]
+actions = [
+  { click = ".head-actions:has(a[href$='/config/profile/linux-cold/edit']) button.btn-danger" },
+  { wait_for = ".head-actions:has(a[href$='/config/profile/linux-cold/edit']) button:nth-of-type(2)" },
+]
+
+[[shots]]
+name = "config-profile-delete-error"
+route = "/config"
+scenario = "default"
+wait_for = ".card .head-actions button.btn-danger"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { click = ".card .head-actions button.btn-danger" },
+  { wait_for = ".card .head-actions .warn.small" },
+  { click = ".card .head-actions button.btn-danger" },
+  { wait_for = ".card .head-actions .error-text.small" },
+]
+
+[[shots]]
+name = "config-public-readonly"
+route = "/config"
+scenario = "public-readonly"
+wait_for = ".card.notice"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "config-readonly"
+route = "/config"
+scenario = "degraded"
+wait_for = ".card.warn-banner"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-empty"
+route = "/config"
+scenario = "empty"
+wait_for = ".card table.kv-table"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-error"
+route = "/config"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "config-section-edit-webui"
+route = "/config/webui/edit"
+scenario = "default"
+wait_for = ".field-grid .warn.small"
+
+[[shots]]
+name = "config-section-edit-runtime"
+route = "/config/runtime/edit"
+scenario = "default"
+wait_for = ".field-grid input[type='number']"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-section-edit-dirty"
+route = "/config/runtime/edit"
+scenario = "default"
+wait_for = ".field-grid input[type='number']"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = ".field-grid input[type='number']", value = "10" } },
+  { click = ".page-head h1" },
+  { wait_for = ".field-grid .field.edited" },
+]
+
+[[shots]]
+name = "config-section-edit-save-error"
+route = "/config/runtime/edit"
+scenario = "default"
+wait_for = ".field-grid input[type='number']"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { fill = { selector = ".field-grid input[type='number']", value = "10" } },
+  { click = ".page-head h1" },
+  { wait_for = ".field-grid .field.edited" },
+  { click = ".page-head button.btn-primary" },
+  { wait_for = ".card .error-banner" },
+]
+
+[[shots]]
+name = "config-section-edit-error"
+route = "/config/runtime/edit"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "config-section-edit-readonly"
+route = "/config/runtime/edit"
+scenario = "degraded"
+wait_for = ".card .warn-banner"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-section-edit-unknown"
+route = "/config/unknown/edit"
+scenario = "default"
+wait_for = "div.card.muted"
+viewports = ["desktop"]
+clip = "viewport"
+
+[[shots]]
+name = "config-profile-new"
+route = "/config/profile/new"
+scenario = "default"
+wait_for = "form.card .field-grid input[type='checkbox']"
+
+[[shots]]
+name = "config-profile-new-validation"
+route = "/config/profile/new"
+scenario = "default"
+wait_for = "form.card button[type='submit']"
+viewports = ["desktop"]
+actions = [
+  { click = "form.card button[type='submit']" },
+  { wait_for = "form.card .error-banner" },
+]
+
+[[shots]]
+name = "config-profile-new-server-error"
+route = "/config/profile/new"
+scenario = "default"
+wait_for = "form.card button[type='submit']"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { fill = { selector = ".field-grid label.field:nth-of-type(1) input", value = "duplicate-ci" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(2) input", value = "acme/app" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(3) input", value = "fedora-ci-base-v4" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(4) input", value = "flan-dup-ci" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(5) input", value = "ci" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(6) input", value = "ci.yml" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(7) input", value = "push" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(8) input", value = "refs/heads/main" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(9) input", value = "4" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(10) input", value = "8192" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(11) input", value = "40960" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(12) input", value = "300" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(13) input", value = "300" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(14) input", value = "3600" } },
+  { fill = { selector = ".field-grid label.field:nth-of-type(15) input", value = "300" } },
+  { click = ".page-head h1" },
+  { click = "form.card button[type='submit']" },
+  { wait_for = "form.card .error-banner" },
+]
+
+[[shots]]
+name = "config-profile-edit"
+route = "/config/profile/linux-ci/edit"
+scenario = "default"
+wait_for = ".field-grid .subhead"
+
+[[shots]]
+name = "config-profile-edit-no-hot"
+route = "/config/profile/linux-cold/edit"
+scenario = "default"
+wait_for = ".field-grid .field button.btn-sm"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-profile-edit-add-hot"
+route = "/config/profile/linux-cold/edit"
+scenario = "default"
+wait_for = ".field-grid .field button.btn-sm"
+viewports = ["desktop"]
+actions = [
+  { click = ".field-grid .field button.btn-sm" },
+  { wait_for = ".field-grid input[placeholder='protected']" },
+]
+
+[[shots]]
+name = "config-profile-edit-save-error"
+route = "/config/profile/linux-ci/edit"
+scenario = "default"
+wait_for = ".field-grid input[type='checkbox']"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { click = ".field-grid input[type='checkbox']" },
+  { wait_for = ".field-grid .field.edited" },
+  { click = ".page-head button.btn-primary" },
+  { wait_for = ".card .error-banner" },
+]
+
+[[shots]]
+name = "config-profile-edit-readonly"
+route = "/config/profile/linux-ci/edit"
+scenario = "degraded"
+wait_for = ".card .warn-banner"
+viewports = ["desktop"]
+
+[[shots]]
+name = "config-profile-edit-error"
+route = "/config/profile/linux-ci/edit"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "config-profile-edit-managed"
+route = "/config/profile/managed-ci/edit"
+scenario = "default"
+wait_for = ".card .badge.managed-badge"
+viewports = ["desktop"]
+clip = "viewport"
+
+[[shots]]
+name = "config-profile-edit-missing"
+route = "/config/profile/missing/edit"
+scenario = "default"
+wait_for = "div.card.muted"
+viewports = ["desktop"]
+clip = "viewport"
+
+# --- Users (/users, /users/create) ---
+
+[[shots]]
+name = "users-default"
+route = "/users"
+scenario = "default"
+wait_for = ".table tbody tr"
+
+[[shots]]
+name = "users-reset-password"
+route = "/users"
+scenario = "default"
+wait_for = ".row-actions button:not(.btn-danger)"
+viewports = ["desktop"]
+actions = [
+  { click = ".row-actions button:not(.btn-danger)" },
+  { wait_for = ".selection-bar input[type='password']" },
+]
+
+[[shots]]
+name = "users-reset-password-ok"
+route = "/users"
+scenario = "default"
+wait_for = ".table tbody tr:nth-of-type(2) .row-actions button:not(.btn-danger)"
+viewports = ["desktop"]
+actions = [
+  { click = ".table tbody tr:nth-of-type(2) .row-actions button:not(.btn-danger)" },
+  { wait_for = ".selection-bar input[type='password']" },
+  { fill = { selector = ".selection-bar input[type='password']", value = "new-pass-example-123" } },
+  { click = ".selection-bar button.btn-primary" },
+  { wait_for = ".card.notice" },
+]
+
+[[shots]]
+name = "users-delete-error"
+route = "/users"
+scenario = "default"
+wait_for = ".table tbody tr:nth-of-type(1) .row-actions button.btn-danger"
+viewports = ["desktop"]
+allow_errors = true
+actions = [
+  { click = ".table tbody tr:nth-of-type(1) .row-actions button.btn-danger" },
+  { wait_for = ".card.notice" },
+]
+
+[[shots]]
+name = "users-no-match"
+route = "/users"
+scenario = "default"
+wait_for = ".table tbody tr"
+viewports = ["desktop"]
+actions = [
+  { fill = { selector = "input[placeholder='Search accounts…']", value = "zz-no-match" } },
+  { wait_for = ".table tbody td.center" },
+]
+
+[[shots]]
+name = "users-public-readonly"
+route = "/users"
+scenario = "public-readonly"
+wait_for = ".card.notice"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "users-error"
+route = "/users"
+scenario = "error"
+wait_for = ".card.error-banner"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+
+[[shots]]
+name = "users-create"
+route = "/users/create"
+scenario = "default"
+wait_for = "form.form-card input[autocomplete='new-password']"
+clip = "viewport"
+
+[[shots]]
+name = "users-create-error"
+route = "/users/create"
+scenario = "default"
+wait_for = "form.form-card input[autocomplete='new-password']"
+viewports = ["desktop"]
+clip = "viewport"
+allow_errors = true
+actions = [
+  { fill = { selector = "form.form-card input[autocomplete='off']", value = "operator" } },
+  { fill = { selector = "form.form-card input[autocomplete='new-password']", value = "example-pass-123" } },
+  { click = "form.form-card button[type='submit']" },
+  { wait_for = "form.form-card .error-banner" },
+]

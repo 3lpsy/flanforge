@@ -63,6 +63,32 @@ if sudo -H -u runner sudo -n true >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "==> privileged account"
+# The tailnet join and other root-needing guest work log in as prunner.
+case "${PRIVILEGED_ACCOUNT_ENABLED:-true}" in
+  true)
+    [ "$(dscl . -read /Users/prunner NFSHomeDirectory | awk '{ print $2 }')" = /Users/prunner ]
+    sudo test -s /Users/prunner/.ssh/authorized_keys
+    [ "$(sudo stat -f '%Su:%Sg' /Users/prunner/.ssh/authorized_keys)" = prunner:staff ]
+    [ "$(sudo stat -f '%Lp' /Users/prunner/.ssh/authorized_keys)" = 600 ]
+    if id -Gn prunner | tr ' ' '\n' | grep -Fxq admin; then
+      echo "prunner unexpectedly has administrator access" >&2
+      exit 1
+    fi
+    sudo -H -u prunner sudo -n true
+    ;;
+  false)
+    if id -u prunner >/dev/null 2>&1; then
+      echo "prunner exists although the privileged account is disabled" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "PRIVILEGED_ACCOUNT_ENABLED must be true or false" >&2
+    exit 1
+    ;;
+esac
+
 echo "==> runner privacy grants"
 # Only asserted when they were asked for: an operator may remove the grants
 # deliberately, and that must not fail the build.
@@ -111,6 +137,14 @@ case "${runner_version}" in
     ;;
 esac
 
+echo "==> runner zsh startup is root-owned"
+# The recycle gate runs in this account's shell, so a job must not own what it reads first.
+[ "$(stat -f '%u %Lp' /private/etc/flanforge/zsh/runner/.zshenv)" = '0 644' ]
+[ "$(stat -f '%u' /private/etc/flanforge/zsh/runner)" = 0 ]
+sudo test ! -e /Users/runner/.zshenv
+sudo -H -u runner env HOME=/Users/runner /bin/zsh -c \
+  'test "${ZDOTDIR}" = /private/etc/flanforge/zsh/runner'
+
 echo "==> native iOS and CI tools"
 sudo -H -u runner env HOME=/Users/runner /bin/zsh -lc '
   set -e
@@ -124,7 +158,6 @@ sudo -H -u runner env HOME=/Users/runner /bin/zsh -lc '
   sccache --version
   node --version
   bun --version
-  python3 --version
   uv --version
   xcodegen --version
   typeshare --version
@@ -139,8 +172,8 @@ if [ -n "${SERVICES_ROOT_DOMAIN:-}" ]; then
   pytorch_index_url="${dependency_proxy_url}/pytorch/simple/"
   maven_repository_url="${dependency_proxy_url}/maven"
   google_maven_repository_url="${dependency_proxy_url}/google-maven"
-  [ "$(sudo head -n 1 /Users/runner/.zshenv)" = \
-    'source "$HOME/.config/flanforge/dependency-routing.zsh"' ]
+  grep -Fqx "export CHILLED_PROXY_URL=${dependency_proxy_url}" \
+    /private/etc/flanforge/zsh/runner/.zshenv
   sudo grep -Fqx 'replace-with = "chilled-proxy"' \
     /Users/runner/.cargo/config.toml
   sudo grep -Fqx "registry = \"sparse+${cargo_index_url}\"" \
@@ -209,7 +242,7 @@ guest_recycle_helper=/usr/local/libexec/flanforge-guest-recycle
 bash -n "${guest_recycle_helper}"
 # The same contract the libvirt sibling reports, so the daemon reads one shape.
 "${guest_recycle_helper}" --self-test \
-  | /usr/local/bin/jq -e '.schema == 1 and .contract == 1 and .job_account.name == "runner"' \
+  | /usr/bin/jq -e '.schema == 1 and .contract == 1 and .job_account.name == "runner"' \
     >/dev/null
 echo "==> guest recycle helper baked"
 

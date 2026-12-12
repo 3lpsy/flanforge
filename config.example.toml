@@ -1,9 +1,26 @@
 [logging]
 level = "info"
+# A database statement, and an outbound call, at least this slow logs a warning; 0 never warns.
+slow_query_ms = 200
+slow_outbound_ms = 30000
 # Environment strings use ${KEY} or ${KEY:-default}; ~ resolves from HOME.
 # path = "${FLANFORGE_LOG_PATH:-~/Library/Logs/flanforged/flanforged.log}"
 
+[telemetry.tracing]
+enabled = false
+# The collector's complete traces URL: HTTPS, no credentials, no query.
+# endpoint = "https://collector.example.com/v1/traces"
+# A private JSON object of the headers each export carries, such as {"Authorization": "Basic ..."}.
+# headers_file = "/run/secrets/flanforge-otlp-headers.json"
+# The share of traces kept, from 0 to 1. A daemon with a few allocations a day wants 1.
+sample_rate = 0.1
+service_name = "flanforge"
+environment = "production"
+
 [server]
+# Host-managed gates; profile switches cannot override these and the UI cannot edit them.
+allow_privileged_profiles = false
+allow_nested_virtualization = false
 listen = "127.0.0.1:9843"
 request_body_limit_bytes = 4096
 allocation_wait_seconds = 600
@@ -25,6 +42,14 @@ shutdown_grace_seconds = 30
 # client_id = "flanforge-webui"
 # client_secret_file = "~/Library/Application Support/flanforge/webui-oidc-secret"
 # redirect_url = "https://ci.example.com/api/v1/oidc/callback"
+# Sign-in is refused unless one of these names the identity; every signed-in user is an administrator.
+# allowed_subjects = ["<subject id>"]
+# allowed_groups = ["flanforge-admins"]
+# groups_claim = "groups"
+
+# [webui.rum]
+# Browser RUM from signed-in pages to OpenObserve (docs/RUM.md); enabling also needs organization and client_token.
+# enabled = false
 
 [oidc]
 issuer = "https://git.example.com/api/actions"
@@ -36,6 +61,8 @@ clock_skew_seconds = 30
 [forgejo]
 api_url = "https://git.example.com/api/v1/"
 api_token_file = "~/Library/Application Support/flanforge/api-token"
+# JSON object of repository to runner registration token; defaults beside api_token_file.
+# registration_tokens_file = "~/Library/Application Support/flanforge/registration-tokens.json"
 http_timeout_seconds = 15
 
 [runtime]
@@ -79,12 +106,9 @@ forgejo_runner_path = "/Users/runner/bin/forgejo-runner"
 # Required whenever channel = "ssh", which on Tart is always.
 [guest.ssh]
 identity_file = "~/Library/Application Support/flanforge/guest-ssh-key"
-known_hosts_file = "~/Library/Application Support/flanforge/known_hosts"
-host_key_alias = "flanforge-tart-guest"
 connect_timeout_seconds = 5
-# Set to false only for bring-up, before the template host key is recorded: the
-# two settings above are then unused and an on-path attacker between host and
-# guest can impersonate the guest. The daemon warns at every startup.
+# Each machine's host key is generated and pinned by the daemon. False stops
+# that, and an on-path attacker between host and guest can impersonate the guest.
 verify_host_key = true
 
 [tailscale]
@@ -95,6 +119,13 @@ enabled = false
 # hostname = "ci-guest"
 # Parsed into arguments without shell evaluation.
 extra_args = ""
+
+# Optional self-update to an exact signed release (`flanforged update`); disabled by default.
+[updater]
+enabled = false
+# release_url_template = "https://forge.example/owner/flanforge/releases/download/v{version}/{artifact}"
+# repository = "owner/flanforge"
+# token_file = "${FLANFORGE_UPDATE_TOKEN_FILE}"
 
 # Runner labels must be unique across profiles. Repositories need not be: give
 # a repository one profile per operation — a protected-tag release and a cheap
@@ -109,7 +140,7 @@ job_name = "apple-build"
 # Events are literal and take no wildcards.
 allowed_workflows = ["apple.yml"]
 allowed_events = ["push", "workflow_dispatch"]
-allowed_refs = ["refs/heads/main", "refs/tags/v*"]
+allowed_refs = ["refs/heads/master", "refs/tags/v*"]
 require_protected_ref = true
 network = "softnet"
 cpu_count = 4
@@ -128,5 +159,5 @@ cleanup_timeout_seconds = 120
 # unless runtime.max_hot_vms is raised and a [profiles.<name>.hot] table sets
 # enabled = true. A workflow then asks for it per request with "hot": true,
 # a number of seconds, or "evict"; the profile decides whether that means
-# anything. See crates/flanforge-config/README.md for the table.
+# anything. See crates/config/README.md for the table.
 reap = true

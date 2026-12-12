@@ -1,0 +1,15 @@
+# wasm32 only (hence not in default-members). The layout every routed screen renders inside.
+[package]
+name = "flanforge-webui-page-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dioxus = { workspace = true }
+flanforge-webui-provider-api = { workspace = true }
+flanforge-webui-provider-session = { workspace = true }
+
+[lints]
+workspace = true

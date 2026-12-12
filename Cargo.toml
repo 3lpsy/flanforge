@@ -2,79 +2,120 @@
 resolver = "2"
 members = [
     "crates/flanforge",
-    "crates/flanforge-auth",
-    "crates/flanforge-cli",
-    "crates/flanforge-commands",
-    "crates/flanforge-config",
-    "crates/flanforge-core",
-    "crates/flanforge-extractors",
-    "crates/flanforge-forgejo",
-    "crates/flanforge-handlers",
-    "crates/flanforge-libvirt-operator",
-    "crates/flanforge-libvirt-wire",
-    "crates/flanforge-logging",
-    "crates/flanforge-manager",
-    "crates/flanforge-migrations",
-    "crates/flanforge-orm",
-    "crates/flanforge-paths",
-    "crates/flanforge-router",
-    "crates/flanforge-routes",
-    "crates/flanforge-runtime",
-    "crates/flanforge-runtime-libvirt",
-    "crates/flanforge-runtime-tart",
-    "crates/flanforge-service",
-    "crates/flanforge-service-files",
-    "crates/flanforge-service-launchctl",
-    "crates/flanforge-service-systemd",
-    "crates/flanforge-store",
-    "crates/flanforge-test-support",
-    "crates/flanforge-utils",
-    "crates/flanforge-webui-auth",
-    "crates/flanforge-webui-routes",
-    "crates/flanforge-wire",
-    "webui/api-client",
+    "crates/apiclient",
+    "crates/auth",
+    "crates/cli",
+    "crates/commands",
+    "crates/config",
+    "crates/config-model",
+    "crates/core",
+    "crates/extractors",
+    "crates/forgejo",
+    "crates/handlers",
+    "crates/identifiers",
+    "crates/libvirt-operator",
+    "crates/libvirt-wire",
+    "crates/logging",
+    "crates/manager",
+    "crates/migrations",
+    "crates/orm",
+    "crates/paths",
+    "crates/provisioning-routes",
+    "crates/router",
+    "crates/routes",
+    "crates/rum-guard",
+    "crates/runtime",
+    "crates/runtime-check",
+    "crates/runtime-libvirt",
+    "crates/runtime-tart",
+    "crates/service",
+    "crates/service-files",
+    "crates/service-launchctl",
+    "crates/service-systemd",
+    "crates/store",
+    "crates/test-support",
+    "crates/telemetry",
+    "crates/template-check",
+    "crates/trace-context",
+    "crates/ui-fixtures",
+    "crates/update",
+    "crates/updater",
+    "crates/utils",
+    "crates/webui-auth",
+    "crates/webui-routes",
+    "crates/wire",
     "webui/app",
-    "webui/components",
+    "webui/component-table",
+    "webui/component-warm-images",
+    "webui/component-widgets",
+    "webui/logging",
+    "webui/page-app",
+    "webui/page-not-found",
+    "webui/provider-api",
+    "webui/provider-session",
+    "webui/rum",
+    "webui/view-allocation",
+    "webui/view-allocations",
+    "webui/view-config",
+    "webui/view-events",
+    "webui/view-home",
+    "webui/view-hot",
+    "webui/view-login",
+    "webui/view-logs",
+    "webui/view-users",
+    "webui/view-warm",
 ]
 
 # wasm32-only crates are excluded here so host-wide cargo commands skip them;
 # cargo has no glob-minus, so a new crates/* member must be added to this list.
 default-members = [
     "crates/flanforge",
-    "crates/flanforge-auth",
-    "crates/flanforge-cli",
-    "crates/flanforge-commands",
-    "crates/flanforge-config",
-    "crates/flanforge-core",
-    "crates/flanforge-extractors",
-    "crates/flanforge-forgejo",
-    "crates/flanforge-handlers",
-    "crates/flanforge-libvirt-operator",
-    "crates/flanforge-libvirt-wire",
-    "crates/flanforge-logging",
-    "crates/flanforge-manager",
-    "crates/flanforge-migrations",
-    "crates/flanforge-orm",
-    "crates/flanforge-paths",
-    "crates/flanforge-router",
-    "crates/flanforge-routes",
-    "crates/flanforge-runtime",
-    "crates/flanforge-runtime-libvirt",
-    "crates/flanforge-runtime-tart",
-    "crates/flanforge-service",
-    "crates/flanforge-service-files",
-    "crates/flanforge-service-launchctl",
-    "crates/flanforge-service-systemd",
-    "crates/flanforge-store",
-    "crates/flanforge-test-support",
-    "crates/flanforge-utils",
-    "crates/flanforge-webui-auth",
-    "crates/flanforge-webui-routes",
-    "crates/flanforge-wire",
+    "crates/apiclient",
+    "crates/auth",
+    "crates/cli",
+    "crates/commands",
+    "crates/config",
+    "crates/config-model",
+    "crates/core",
+    "crates/extractors",
+    "crates/forgejo",
+    "crates/handlers",
+    "crates/identifiers",
+    "crates/libvirt-operator",
+    "crates/libvirt-wire",
+    "crates/logging",
+    "crates/manager",
+    "crates/migrations",
+    "crates/orm",
+    "crates/paths",
+    "crates/provisioning-routes",
+    "crates/router",
+    "crates/routes",
+    "crates/rum-guard",
+    "crates/runtime",
+    "crates/runtime-check",
+    "crates/runtime-libvirt",
+    "crates/runtime-tart",
+    "crates/service",
+    "crates/service-files",
+    "crates/service-launchctl",
+    "crates/service-systemd",
+    "crates/store",
+    "crates/test-support",
+    "crates/telemetry",
+    "crates/template-check",
+    "crates/trace-context",
+    "crates/ui-fixtures",
+    "crates/update",
+    "crates/updater",
+    "crates/utils",
+    "crates/webui-auth",
+    "crates/webui-routes",
+    "crates/wire",
 ]
 
 [workspace.package]
-version = "0.6.3"
+version = "0.19.0"
 edition = "2024"
 license = "MIT"
 
@@ -86,54 +127,96 @@ base64 = "0.22"
 axum = { version = "0.8", features = ["http1", "json", "tokio"] }
 clap = { version = "4", features = ["derive"] }
 dioxus = { version = "0.7", features = ["web", "router", "document"] }
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
 fs2 = "0.4"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 http = "1"
+http-body = "1"
 include_dir = "0.7"
 js-sys = "0.3"
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-proto = { version = "=0.33.1", default-features = false, features = ["gen-tonic-messages", "trace"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"] }
 # Direct dep only to switch on OsRng for salt generation (argon2 re-exports it).
 password-hash = { version = "0.5", features = ["getrandom"] }
 jsonwebtoken = "9"
 libc = "0.2"
-flanforge-core = { path = "crates/flanforge-core" }
-flanforge-auth = { path = "crates/flanforge-auth" }
-flanforge-cli = { path = "crates/flanforge-cli" }
-flanforge-commands = { path = "crates/flanforge-commands" }
-flanforge-config = { path = "crates/flanforge-config" }
-flanforge-extractors = { path = "crates/flanforge-extractors" }
-flanforge-forgejo = { path = "crates/flanforge-forgejo" }
-flanforge-handlers = { path = "crates/flanforge-handlers" }
-flanforge-libvirt-operator = { path = "crates/flanforge-libvirt-operator" }
-flanforge-libvirt-wire = { path = "crates/flanforge-libvirt-wire" }
-flanforge-logging = { path = "crates/flanforge-logging" }
-flanforge-manager = { path = "crates/flanforge-manager" }
-flanforge-migrations = { path = "crates/flanforge-migrations" }
-flanforge-orm = { path = "crates/flanforge-orm" }
-flanforge-paths = { path = "crates/flanforge-paths" }
-flanforge-router = { path = "crates/flanforge-router" }
-flanforge-routes = { path = "crates/flanforge-routes" }
-flanforge-runtime = { path = "crates/flanforge-runtime" }
-flanforge-runtime-libvirt = { path = "crates/flanforge-runtime-libvirt" }
-flanforge-runtime-tart = { path = "crates/flanforge-runtime-tart" }
-flanforge-service = { path = "crates/flanforge-service" }
-flanforge-service-files = { path = "crates/flanforge-service-files" }
-flanforge-service-launchctl = { path = "crates/flanforge-service-launchctl" }
-flanforge-service-systemd = { path = "crates/flanforge-service-systemd" }
-flanforge-store = { path = "crates/flanforge-store" }
-flanforge-test-support = { path = "crates/flanforge-test-support" }
-flanforge-utils = { path = "crates/flanforge-utils" }
-flanforge-webui-auth = { path = "crates/flanforge-webui-auth" }
-flanforge-webui-routes = { path = "crates/flanforge-webui-routes" }
-flanforge-wire = { path = "crates/flanforge-wire" }
+flanforge-core = { path = "crates/core" }
+flanforge-apiclient = { path = "crates/apiclient" }
+flanforge-auth = { path = "crates/auth" }
+flanforge-cli = { path = "crates/cli" }
+flanforge-commands = { path = "crates/commands" }
+flanforge-config = { path = "crates/config" }
+flanforge-config-model = { path = "crates/config-model" }
+flanforge-extractors = { path = "crates/extractors" }
+flanforge-forgejo = { path = "crates/forgejo" }
+flanforge-handlers = { path = "crates/handlers" }
+flanforge-identifiers = { path = "crates/identifiers" }
+flanforge-libvirt-operator = { path = "crates/libvirt-operator" }
+flanforge-libvirt-wire = { path = "crates/libvirt-wire" }
+flanforge-logging = { path = "crates/logging" }
+flanforge-manager = { path = "crates/manager" }
+flanforge-migrations = { path = "crates/migrations" }
+flanforge-orm = { path = "crates/orm" }
+flanforge-paths = { path = "crates/paths" }
+flanforge-provisioning-routes = { path = "crates/provisioning-routes" }
+flanforge-router = { path = "crates/router" }
+flanforge-routes = { path = "crates/routes" }
+flanforge-runtime = { path = "crates/runtime" }
+flanforge-runtime-libvirt = { path = "crates/runtime-libvirt" }
+flanforge-runtime-tart = { path = "crates/runtime-tart" }
+flanforge-service = { path = "crates/service" }
+flanforge-service-files = { path = "crates/service-files" }
+flanforge-service-launchctl = { path = "crates/service-launchctl" }
+flanforge-service-systemd = { path = "crates/service-systemd" }
+flanforge-store = { path = "crates/store" }
+flanforge-test-support = { path = "crates/test-support" }
+flanforge-telemetry = { path = "crates/telemetry" }
+flanforge-trace-context = { path = "crates/trace-context" }
+flanforge-ui-fixtures = { path = "crates/ui-fixtures" }
+flanforge-update = { path = "crates/update" }
+flanforge-updater = { path = "crates/updater" }
+flanforge-utils = { path = "crates/utils" }
+flanforge-webui-auth = { path = "crates/webui-auth" }
+flanforge-webui-component-table = { path = "webui/component-table" }
+flanforge-webui-component-warm-images = { path = "webui/component-warm-images" }
+flanforge-webui-component-widgets = { path = "webui/component-widgets" }
+flanforge-webui-logging = { path = "webui/logging" }
+flanforge-webui-page-app = { path = "webui/page-app" }
+flanforge-webui-page-not-found = { path = "webui/page-not-found" }
+flanforge-webui-provider-api = { path = "webui/provider-api" }
+flanforge-webui-provider-session = { path = "webui/provider-session" }
+flanforge-webui-routes = { path = "crates/webui-routes" }
+flanforge-webui-rum = { path = "webui/rum" }
+flanforge-webui-view-allocation = { path = "webui/view-allocation" }
+flanforge-webui-view-allocations = { path = "webui/view-allocations" }
+flanforge-webui-view-config = { path = "webui/view-config" }
+flanforge-webui-view-events = { path = "webui/view-events" }
+flanforge-webui-view-home = { path = "webui/view-home" }
+flanforge-webui-view-hot = { path = "webui/view-hot" }
+flanforge-webui-view-login = { path = "webui/view-login" }
+flanforge-webui-view-logs = { path = "webui/view-logs" }
+flanforge-webui-view-users = { path = "webui/view-users" }
+flanforge-webui-view-warm = { path = "webui/view-warm" }
+flanforge-wire = { path = "crates/wire" }
+prost = "0.14"
+ring = "0.17"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+roxmltree = "0.20.0"
+rustix = "=1.1.4"
 # default-features off: with-chrono would drag iana-time-zone and a CoreFoundation
 # framework link into the Darwin cross-build, which the zig linker cannot satisfy.
 sea-orm = { version = "2", default-features = false, features = ["sqlx-sqlite", "runtime-tokio-rustls", "macros", "sqlite-use-returning-for-3_35", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml = "0.9.34"
 shell-words = "1"
 sha2 = "0.10"
+ssh-key = { version = "0.6.7", features = ["ed25519", "encryption", "rand_core"] }
+tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["parsing"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
@@ -143,7 +226,8 @@ toml = "0.8"
 toml_edit = { version = "0.22", features = ["serde"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-wasm = "0.2"
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 # Pinned exactly: the wasm-bindgen CLI that post-processes the wasm must match
@@ -152,6 +236,7 @@ wasm-bindgen = "=0.2.125"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
 validator = { version = "0.20", features = ["derive"] }
+virt = { version = "=0.4.3", features = ["qemu"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -163,15 +248,26 @@ pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
+# Fires on the #[must_use] that async-trait generates on every trait method, not on our code.
+double_must_use = "allow"
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
 strip = "symbols"
 
 # The UI bundle: small over fast, panics abort (no unwinding machinery).
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
-lto = true
 panic = "abort"
+lto = true
+codegen-units = 1
+strip = true
+
+# Fast incremental wasm build for local previews and screenshot captures.
+[profile.wasm-preview]
+inherits = "dev"
+opt-level = 1
+debug = false
+debug-assertions = false
+incremental = true

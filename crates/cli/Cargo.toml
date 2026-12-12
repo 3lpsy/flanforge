@@ -1,0 +1,15 @@
+[package]
+name = "flanforge-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+clap = { workspace = true }
+flanforge-config-model = { workspace = true }
+flanforge-core = { workspace = true }
+flanforge-identifiers = { workspace = true }
+
+[lints]
+workspace = true

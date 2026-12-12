@@ -17,13 +17,12 @@ brew install oven-sh/bun/bun uv
 # brew install mint
 
 # Install extra Rust targets or cargo tools for the non-admin runner. Keep
-# versions pinned so rebuilding the template remains reproducible.
+# versions pinned; `cargo install` compiles, so a pinned archive (below) is faster.
 # sudo -H -u runner env HOME=/Users/runner /bin/zsh -lc '
 #   set -e
 #   source "$HOME/.cargo/env"
 #   rustup target add wasm32-unknown-unknown
-#   cargo binstall -y "dioxus-cli@0.7.9"
-#   cargo binstall -y "wasm-bindgen-cli@0.2.100"
+#   cargo install --locked "wasm-bindgen-cli@0.2.100"
 # '
 
 # A standalone Tailwind binary can be used instead of Homebrew. Pin both its

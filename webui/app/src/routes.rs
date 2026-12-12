@@ -2,19 +2,23 @@
 //! index.html, so every route here deep-links.
 
 use dioxus::prelude::*;
+use flanforge_webui_page_not_found::NotFound;
+use flanforge_webui_view_allocation::AllocationPage;
+use flanforge_webui_view_allocations::Allocations;
+use flanforge_webui_view_config::{ConfigPage, ProfileEdit, ProfileNew, SectionEdit};
+use flanforge_webui_view_events::Events;
+use flanforge_webui_view_home::Home;
+use flanforge_webui_view_hot::Hot;
+use flanforge_webui_view_login::Login;
+use flanforge_webui_view_logs::Logs;
+use flanforge_webui_view_users::{Users, UsersCreate};
+use flanforge_webui_view_warm::Warm;
 
-use crate::ui::allocation::AllocationPage;
-use crate::ui::allocations::Allocations;
-use crate::ui::config::{ConfigPage, ProfileEdit, ProfileNew, SectionEdit};
-use crate::ui::events::Events;
-use crate::ui::home::Home;
-use crate::ui::hot::Hot;
-use crate::ui::login::Login;
-use crate::ui::logs::Logs;
-use crate::ui::not_found::NotFound;
-use crate::ui::shell::Shell;
-use crate::ui::users::{Users, UsersCreate};
-use crate::ui::warm::Warm;
+/// The app page instantiated for [`Route`]: navbar, auth guard and outlet.
+#[component]
+fn Shell() -> Element {
+    flanforge_webui_page_app::use_app_layout::<Route>()
+}
 
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {

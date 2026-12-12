@@ -1,6 +1,11 @@
 #!/bin/bash
 # Create the unprivileged account used for SSH staging and Forgejo jobs.
-set -euo pipefail
+set -Eeuo pipefail
+
+trap 'echo "runner-account provisioning failed at ${BASH_SOURCE[0]}:${LINENO}" >&2' ERR
+# Each blocking macOS tool is named before it runs, so a hang or a dropped
+# guest leaves its step as the last line of the build log.
+step() { echo "==> runner account: $*"; }
 
 public_key=/tmp/flanforge-guest.pub
 runner_binary=/tmp/flanforge-forgejo-runner
@@ -24,13 +29,15 @@ if ! id -u runner >/dev/null 2>&1; then
   # No known password is retained. SSH public-key authentication is the only
   # intended login path, and the account is deliberately not an administrator.
   generated_password="$(uuidgen)$(uuidgen)"
+  step "sysadminctl -addUser runner"
   sudo sysadminctl -addUser runner \
     -fullName "FlanForge Runner" \
     -home /Users/runner \
     -shell /bin/zsh \
-    -password "${generated_password}"
+    -password "${generated_password}" < /dev/null
   unset generated_password
-  sudo /usr/sbin/createhomedir -c -u runner >/dev/null
+  step "createhomedir runner"
+  sudo /usr/sbin/createhomedir -c -u runner < /dev/null >/dev/null
 fi
 
 runner_home="$(dscl . -read /Users/runner NFSHomeDirectory | awk '{ print $2 }')"
@@ -52,7 +59,8 @@ sudo rm -f "${public_key}" "${runner_binary}"
 # Some macOS images restrict Remote Login through this group; add runner only
 # when the restriction already exists rather than changing the base policy.
 if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
-  sudo dseditgroup -o edit -a runner -t user com.apple.access_ssh
+  step "dseditgroup com.apple.access_ssh"
+  sudo dseditgroup -o edit -a runner -t user com.apple.access_ssh < /dev/null
 fi
 
 if id -Gn runner | tr ' ' '\n' | grep -Fxq admin; then
@@ -66,6 +74,8 @@ staged_recycle="${FLANFORGE_STAGED_RECYCLE:-/tmp/flanforge-guest-recycle}"
 [ -f "${staged_recycle}" ] && [ ! -L "${staged_recycle}" ] \
   || { echo "the guest recycle helper was not staged" >&2; exit 1; }
 bash -n "${staged_recycle}"
-sudo install -D -m 0755 -o root -g wheel "${staged_recycle}" \
+# BSD install has no GNU -D, so the directory is created on its own first.
+sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
+sudo install -m 0755 -o root -g wheel "${staged_recycle}" \
   /usr/local/libexec/flanforge-guest-recycle
 sudo rm -f "${staged_recycle}"

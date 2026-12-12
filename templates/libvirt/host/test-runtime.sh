@@ -122,9 +122,11 @@ wait_for_guest_address() {
 # agent, so a broken or hostile guest cannot fill the runner through virsh.
 run_test_agent_command() {
   local command="$1"
+  # Drain the bounded producer so truncation cannot turn a valid reply into SIGPIPE.
   run_test_virsh_with_timeout "${test_rpc_timeout_seconds}" \
     qemu-agent-command --timeout "${test_agent_probe_timeout_seconds}" \
-    "${test_domain_uuid}" "${command}" 2>/dev/null | head -c 65536
+    "${test_domain_uuid}" "${command}" 2>/dev/null \
+    | { head -c 65536 && cat >/dev/null; }
 }
 
 wait_for_guest_agent() {

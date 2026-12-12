@@ -1,0 +1,17 @@
+[package]
+name = "flanforge-test-support"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+flanforge-config-model = { workspace = true }
+flanforge-core = { workspace = true }
+flanforge-identifiers = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true
